@@ -13,6 +13,25 @@ It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input
 
 All candidate lookup and adaptive learning run on device. The current learner stores only local selection counts; it does not upload typed text or require Full Access.
 
+## Demo / 輸入流程展示
+
+The interactive browser demo reproduces the iOS keyboard flow: [demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html). Open the file in a browser; append `?demo=phrase`, `?demo=tone`, or `?demo=space` to auto-play a flow.
+
+互動式網頁 demo 重現 iOS 鍵盤的輸入流程：[demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html)。用瀏覽器開啟即可操作；網址加上 `?demo=phrase`、`?demo=tone` 或 `?demo=space` 會自動播放對應流程。
+
+Continuous input and one-syllable phrase suggestions (`zj → zjjef → 自己`). Highlighted keys show their primary Bopomofo label.
+連續輸入與一音組詞（`zj → zjjef → 自己`）；亮起的鍵會顯示主要注音。
+
+![Continuous input demo](docs/demo-phrase.png)
+
+Tone stage: when only tones remain, `s d f j` and the space key show `˙ ˊ ˇ ˋ ˉ`.
+聲調階段：只剩聲調可選時，`s d f j` 與空格顯示 `˙ ˊ ˇ ˋ ˉ`。
+
+![Tone stage demo](docs/demo-tone.png)
+
+The demo embeds a 22-entry subset of the 25,000-entry dictionary and mirrors `KeyboardViewController.swift`; it is a visual aid, not a simulator.
+Demo 內嵌正式詞庫（25,000 條）中的 22 條示範詞，流程與 `KeyboardViewController.swift` 一致；它是視覺輔助，不是模擬器。
+
 ## Build and install
 
 Requirements: Swift toolchain, `xtool`, a signing-capable Apple development setup, and an iPhone connected by USB.
@@ -30,6 +49,8 @@ After installation, enable **許氏鍵盤** in **Settings → General → Keyboa
 - `Sources/HsuKeyboardExt/HsuLanguageModel.swift` — local adaptive n-gram ranking.
 - `Sources/HsuKeyboardExt/hsu-dict.json` — candidate dictionary.
 - `MODEL.md` — optional Core ML reranker interface.
+- `demos/hsu-ios-flow-demo.html` — interactive browser demo of the iOS input flow.
+- `docs/` — screenshots embedded in this README.
 
 ## Status
 

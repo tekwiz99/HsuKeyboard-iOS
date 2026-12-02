@@ -1,0 +1,7 @@
+version: 1
+bundleID: com.tekwiz99.hsukeyboard
+product: HsuKeyboard
+extensions:
+  - product: HsuKeyboardExt
+    bundleID: com.tekwiz99.hsukeyboard.extension
+    infoPath: HsuKeyboardExt-Info.plist

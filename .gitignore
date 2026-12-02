@@ -1,0 +1,7 @@
+.build/
+.build.stale/
+.codebase-memory/
+.bsp/
+xtool/
+.DS_Store
+*.xcarchive

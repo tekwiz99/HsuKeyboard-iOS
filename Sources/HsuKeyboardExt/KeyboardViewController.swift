@@ -8,8 +8,8 @@ private final class KeyboardButton: UIButton {
 ///
 /// Typing letters builds a keystroke code; the code is looked up in the
 /// generated libchewing-derived table. Tone keys are space (1st), d (2nd),
-/// f (3rd), j (4th) and s (neutral). Q or the 中/EN button switches to a
-/// plain Latin mode.
+/// f (3rd), j (4th) and s (neutral). The 中/EN button switches to a plain
+/// Latin mode; long-pressing it reaches the system keyboard switch.
 final class KeyboardViewController: UIInputViewController {
 
     private let engine = HsuEngine()
@@ -17,6 +17,9 @@ final class KeyboardViewController: UIInputViewController {
     private var composing = ""
     private var candidates: [String] = []
     private var chineseMode = true
+    private var savedComposing = ""
+    private var modeLongPressTriggered = false
+    private var backspaceLongPressTriggered = false
 
     private let statusLabel = UILabel()
     private let candidateScrollView = UIScrollView()
@@ -97,14 +100,21 @@ final class KeyboardViewController: UIInputViewController {
         toolbar.spacing = 4
         toolbar.distribution = .fillEqually
         let mode = makeButton("中 / EN", inputKey: "__mode__")
+        // Short press switches Chinese/English; long press reaches the globe
+        // key without spending a toolbar slot.
+        mode.addGestureRecognizer(UILongPressGestureRecognizer(
+            target: self, action: #selector(modeLongPressed(_:))))
         toolbar.addArrangedSubview(mode)
-        let backspace = makeButton("⌫", inputKey: "__backspace__")
-        toolbar.addArrangedSubview(backspace)
         let space = makeButton("空格 / 一聲", inputKey: "__space__")
         firstToneButton = space
         toolbar.addArrangedSubview(space)
         let ret = makeButton("換行", inputKey: "__return__")
         toolbar.addArrangedSubview(ret)
+        let backspace = makeButton("⌫", inputKey: "__backspace__")
+        // Long press clears the whole composing code; a tap deletes one key.
+        backspace.addGestureRecognizer(UILongPressGestureRecognizer(
+            target: self, action: #selector(backspaceLongPressed(_:))))
+        toolbar.addArrangedSubview(backspace)
         root.addArrangedSubview(toolbar)
     }
 
@@ -163,6 +173,18 @@ final class KeyboardViewController: UIInputViewController {
             button.backgroundColor = available ? UIColor.systemYellow.withAlphaComponent(0.25) : UIColor.systemBackground
         }
 
+        // Outside the tone stage, highlight every key that can extend the
+        // current code.  Mobile users then see whether to keep typing before
+        // committing a candidate instead of guessing from the status label.
+        let canContinue = !composing.isEmpty && !isChoosingTone
+        for (key, button) in letterButtons where !toneMarks.keys.contains(key) {
+            let available = canContinue && nextCharacters.contains(key)
+            button.backgroundColor = available
+                ? UIColor.systemBlue.withAlphaComponent(0.16)
+                : UIColor.systemBackground
+            button.setTitleColor(available ? .systemBlue : .label, for: .normal)
+        }
+
         let firstToneAvailable = isChoosingTone && nextCharacters.contains("_")
         firstToneButton?.isEnabled = !isChoosingTone || firstToneAvailable
         firstToneButton?.setTitle(isChoosingTone ? "ˉ" : "空格 / 一聲", for: .normal)
@@ -174,6 +196,21 @@ final class KeyboardViewController: UIInputViewController {
         firstToneButton?.backgroundColor = firstToneAvailable
             ? UIColor.systemYellow.withAlphaComponent(0.25)
             : UIColor.systemBackground
+    }
+
+    @objc private func modeLongPressed(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began else { return }
+        modeLongPressTriggered = true
+        guard needsInputModeSwitchKey else { return }
+        advanceToNextInputMode()
+    }
+
+    @objc private func backspaceLongPressed(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began else { return }
+        backspaceLongPressTriggered = true
+        guard !composing.isEmpty else { return }
+        composing = ""
+        refresh()
     }
 
     // MARK: - Input handling
@@ -188,10 +225,33 @@ final class KeyboardViewController: UIInputViewController {
         }
         switch key {
         case "__mode__":
-            chineseMode.toggle()
-            clearComposing()
+            if modeLongPressTriggered {
+                modeLongPressTriggered = false
+                return
+            }
+            if chineseMode {
+                // Never lose a completed candidate to an accidental mode tap.
+                if !candidates.isEmpty {
+                    commitFirst(learn: true)
+                    composing = ""
+                    candidates = []
+                } else if !composing.isEmpty {
+                    savedComposing = composing
+                    composing = ""
+                    candidates = []
+                }
+                chineseMode = false
+            } else {
+                chineseMode = true
+                composing = savedComposing
+                savedComposing = ""
+            }
             refresh()
         case "__backspace__":
+            if backspaceLongPressTriggered {
+                backspaceLongPressTriggered = false
+                return
+            }
             if !composing.isEmpty {
                 composing.removeLast()
                 refresh()
@@ -305,7 +365,7 @@ final class KeyboardViewController: UIInputViewController {
         )
         statusLabel.text = chineseMode
             ? "許氏注音  ·  \(composing)  ·  \(candidates.count) 候選"
-            : "英文字母  ·  Q 切回許氏"
+            : "英文字母  ·  中 / EN 切回許氏"
         rebuildCandidates()
         updateToneKeyAppearance()
     }

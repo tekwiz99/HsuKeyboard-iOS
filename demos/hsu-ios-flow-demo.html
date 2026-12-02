@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>許氏鍵盤 iOS 輸入流程 Demo</title>
+<style>
+  :root { color-scheme: dark; --bg:#14161c; --panel:#1d2029; --line:#323746; --accent:#7cc7ff; --warn:#ffd166; --ok:#7ee2a8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:#e8ebf2; font:14px/1.55 -apple-system,"Noto Sans CJK TC","PingFang TC",sans-serif; }
+  .wrap { max-width:1200px; margin:0 auto; padding:24px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:#98a0b3; margin:0 0 20px; }
+  .grid { display:grid; grid-template-columns:430px 1fr; gap:20px; align-items:start; }
+  @media (max-width:920px){ .grid { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .card h2 { font-size:14px; margin:0 0 12px; color:#b9c2d6; letter-spacing:.04em; }
+  .phone { width:390px; margin:0 auto; border:8px solid #0b0d11; border-radius:30px; background:#d1d5dc; box-shadow:0 18px 50px #0008; overflow:hidden; color:#111; }
+  .status { padding:8px 12px 4px; font-size:12px; color:#5c6472; }
+  .cands { display:flex; gap:4px; padding:4px 8px 8px; overflow-x:auto; min-height:44px; border-bottom:1px solid #b9bec8; }
+  .cands button { white-space:nowrap; border:0; background:transparent; font-size:18px; padding:2px 8px; cursor:pointer; border-radius:6px; color:#111; }
+  .cands button:first-child { background:#e8eef5; }
+  .cands .empty { color:#7c8493; font-size:12px; align-self:center; }
+  .textbox { min-height:60px; padding:10px 12px; background:#f7f8fa; font-size:20px; word-break:break-all; border-bottom:1px solid #c8cdd6; }
+  .composing { color:#1464b4; border-bottom:2px solid #1464b4; }
+  .keys { padding:6px 4px 0; display:grid; gap:5px; }
+  .row { display:grid; grid-template-columns:repeat(10,1fr); gap:5px; margin-bottom:5px; }
+  .row.r2 { grid-template-columns:repeat(9,1fr); padding:0 5%; }
+  .row.r3 { grid-template-columns:repeat(7,1fr); padding:0 20% 0 10%; }
+  .keys button { height:38px; border:1px solid #b6bcc6; background:#fff; color:#111; border-radius:6px; box-shadow:0 1px 0 #9ba2ad; cursor:pointer; font-size:15px; }
+  .keys button:disabled { color:#b4bac4; background:#e9ebef; box-shadow:none; }
+  .keys button.tone { background:#fff2c4; color:#7a5200; font-size:20px; }
+  .keys button.next { background:#e3f0ff; border-color:#7aa9d8; }
+  .tools { display:grid; grid-template-columns:1fr 1.6fr 1fr 1fr; gap:5px; padding:4px 4px 8px; }
+  .tools button { height:38px; border:1px solid #aeb5c0; background:#d8dce3; border-radius:6px; cursor:pointer; font-size:12px; }
+  .tools button.tone { background:#fff2c4; color:#7a5200; font-size:18px; }
+  .stage { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; padding:10px; background:#181b23; }
+  .stage span { text-align:center; padding:5px 2px; border-radius:6px; background:#20242e; color:#798398; font-size:10px; }
+  .stage span.on { background:#3c6f9e; color:#fff; }
+  .caption { margin-top:10px; min-height:54px; padding:8px 10px; border-radius:8px; background:#24303f; color:#bcd7f0; font-size:12px; }
+  .actions { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .actions button { padding:8px 12px; border:1px solid #4a6f96; border-radius:8px; background:#264a6b; color:#fff; cursor:pointer; }
+  .actions button.ghost { background:transparent; color:#aab3c6; border-color:var(--line); }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:6px; }
+  th,td { text-align:left; padding:7px 8px; border-bottom:1px solid #303645; vertical-align:top; }
+  th { color:#8fa0bd; font-weight:500; }
+  code { background:#2a3040; padding:1px 5px; border-radius:4px; color:#ffd9a0; font-size:12px; }
+  .note { color:#9aa4b8; font-size:12px; margin-top:10px; }
+  .flow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:13px; }
+  .flow b { padding:6px 9px; background:#2b3140; border:1px solid #3b4355; border-radius:8px; font-weight:500; }
+  .flow i { color:#6d778c; font-style:normal; }
+  .hi { color:var(--warn); }
+  .learn { color:var(--ok); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>許氏鍵盤 · iOS 輸入流程 Demo</h1>
+  <p class="sub">依照 <code>KeyboardViewController.swift</code> 的按鍵流程實作：連續輸入、一音組詞、聲調階段、空白確認、本機排序。按下面三顆演示鈕看完整流程。</p>
+  <div class="grid">
+    <div class="card">
+      <h2>模擬 iOS 鍵盤</h2>
+      <div class="phone">
+        <div class="status" id="status">許氏注音 ·  · 0 候選</div>
+        <div class="cands" id="cands"></div>
+        <div class="textbox" id="textbox"></div>
+        <div class="stage">
+          <span id="s-key">按鍵</span><span id="s-code">組字中</span><span id="s-tone">聲調階段</span><span id="s-cand">候選</span><span id="s-done">確定</span>
+        </div>
+        <div class="keys" id="keys"></div>
+        <div class="tools">
+          <button onclick="toggleMode()" onpointerdown="modeDown()" onpointerup="modeUp()" onpointerleave="modeUp()" title="短按切中英；長按呼叫地球鍵">中 / EN</button>
+          <button id="spacebtn" onclick="handleSpace()">空格 / 一聲</button>
+          <button onclick="handleReturn()">換行</button>
+          <button id="bpbtn" onclick="bpClick()" onpointerdown="bpDown()" onpointerup="bpUp()" onpointerleave="bpUp()">⌫</button>
+        </div>
+      </div>
+      <div class="caption" id="caption">先按 <code>z</code>、<code>j</code>：會看到「字、自己、自給…」；再接 <code>j</code><code>e</code><code>f</code> 會變成 <code>zjjef</code>（自己）。</div>
+      <div class="actions">
+        <button onclick="demoPhrase()">▶ 連續輸入 + 一音組詞</button>
+        <button onclick="demoTone()">▶ 聲調階段</button>
+        <button onclick="demoSpace()">▶ 空白確認</button>
+        <button class="ghost" onclick="reset()">清空</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>iOS 上的實際流程</h2>
+        <div class="flow">
+          <b>按字母</b><i>→</i><b>code 組字中</b><i>→</i><b>exact + 詞組候選</b><i>→</i><b>點候選 / 空白</b><i>→</i><b>insertText 確定</b>
+        </div>
+        <p class="note">組字期間文字不會進輸入框；狀態列顯示目前鍵碼與候選數。候選可滑動（最多顯示 60 個），點一下就寫入文字。</p>
+      </div>
+      <div class="card" style="margin-top:20px">
+        <h2>三個關鍵判斷（對應原始碼）</h2>
+        <table>
+          <tr><th>行為</th><th>原始碼</th><th>效果</th></tr>
+          <tr><td>延續而不是送出</td><td><code>engine.hasPrefix(for: extended)</code></td><td>已有候選時，若新碼仍是合法前綴就繼續組字，例如 <code>zj → zjjef</code></td></tr>
+          <tr><td>一音組詞</td><td><code>phraseCandidates(startingWith:)</code></td><td>第一音完成就補上較長詞，例如 <code>zj</code> 就出現「自己」</td></tr>
+          <tr><td>聲調階段</td><td><code>updateToneKeyAppearance()</code></td><td>只剩聲調可選時，<code>s d f j</code> 與空格顯示 <code>˙ ˊ ˇ ˋ ˉ</code></td></tr>
+          <tr><td>空白確認</td><td><code>handleSpace()</code></td><td>有候選 → 送出第一個；無候選 → 嘗試加一聲 <code>_</code></td></tr>
+        </table>
+      </div>
+      <div class="card" style="margin-top:20px">
+        <h2>手機流程調整（P0，已套用到本 Demo）</h2>
+        <table>
+          <tr><th>調整</th><th>做法</th><th>體感</th></tr>
+          <tr><td>可接鍵提示</td><td>用 <code>engine.nextCharacters()</code> 在所有組字階段高亮可延續的字母</td><td>不再猜「要不要再接一個鍵」</td></tr>
+          <tr><td>地球鍵整合</td><td>長按「中 / EN」呼叫 <code>advanceToNextInputMode()</code>，不另外佔一顆鍵</td><td>能切換鍵盤，工具列不浪費空間</td></tr>
+          <tr><td>切換不丟字</td><td>中/EN 切換前先確認候選；未完成的鍵碼保留，切回時還原</td><td>誤按模式鍵不會浪費整段輸入</td></tr>
+          <tr><td>長按 backspace</td><td>長按 0.5 秒清空整段 composing</td><td>不用一直按著退格</td></tr>
+        </table>
+      </div>
+      <div class="card" style="margin-top:20px">
+        <h2>真實詞彙的許氏鍵碼（取自 hsu-dict.json）</h2>
+        <table>
+          <tr><th>詞</th><th>鍵碼</th><th>詞</th><th>鍵碼</th></tr>
+          <tr><td>自己</td><td><code>zjjef</code></td><td>便宜</td><td><code>pemded</code></td></tr>
+          <tr><td>謝謝</td><td><code>ceejceej</code></td><td>你好</td><td><code>nefhwf</code></td></tr>
+          <tr><td>時間</td><td><code>cdjem_</code></td><td>是的</td><td><code>cjdgs</code></td></tr>
+          <tr><td>中文</td><td><code>jxl_xnd</code></td><td>台灣</td><td><code>tidxm_</code></td></tr>
+        </table>
+        <p class="note">Demo 內嵌的是從正式詞庫（25,000 條）挑出的 22 條與示範前綴，關鍵流程與 App 一致；實際 App 使用完整詞庫。</p>
+      </div>
+      <div class="card" style="margin-top:20px">
+        <h2>本機自適應排序</h2>
+        <p class="note">點候選或按空白確認時，<code>HsuLanguageModel.learn()</code> 記錄選字；下次 <code>rank()</code> 會把常用字往前移，前一個字相同時權重更高（bigram × 8）。資料只存在鍵盤 Extension 的 UserDefaults，不需完整取用。</p>
+        <p class="note" id="learned">目前學習次數：0</p>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+/* 由 hsu-dict.json 挑出的示範詞條（候選最多取 12 個） */
+const DICT = {"cd":["時","十","實","石","食","什","拾","蝕","碩","射","蒔","提"],"cdjem_":["時間","十間","時艱"],"ceej":["謝","蟹","楔","洩","屑","卸","瀉","妎","榭","懈","疶","媟"],"ceejceej":["謝謝"],"ceejcees":["謝謝"],"cj":["是","試","事","嗜","士","室","市","式","氏","視","飾","世"],"cjdgs":["是的"],"i_":["唉","埃","哎","哀","挨","ㄞ","欸"],"id":["癌","捱","呆","騃","敳","皚","啀","堐","崖","挨","獃","磑"],"if":["矮","藹","靄","毐","欸","昹","佁","乃","噯","娾","暟","藒"],"ij":["愛","堨","艾","礙","靉","曖","譪","賹","璦","乂","僾","鑀"],"jxl_":["中","忠","鍾","鐘","終","伀","妐","彸","煄","衷","盅","螽"],"jxl_xnd":["中文"],"nef":["你","妳","擬","抳","馜","鑈","苨","隬","儗","薿","昵","旎"],"nefhwf":["你好","妳好"],"pemd":["便","諞","駢","蹁","胼","骿","楩","楄","緶","褊","跰","腁"],"pemded":["便宜"],"tid":["台","臺","抬","檯","邰","颱","苔","籉","薹","炱","齝","跆"],"tidxm_":["台灣","臺灣"],"wd":["磝","敖","鏊","鰲","熬","隞","摮","螯","遨","廒","璈","翱"],"zj":["字","自","恣","眥","漬","倳","孳","髊","剚","扻","胾","牸"],"zjjef":["自己","自給"]};
+const prefixes=new Set(), following={}, phrases=[];
+for(const code of Object.keys(DICT)){
+  phrases.push([code,DICT[code]]);
+  let p='';
+  for(const ch of code){ if(p){ (following[p]=following[p]||new Set()).add(ch); } p+=ch; prefixes.add(p); }
+}
+phrases.sort((a,b)=>a[0].length===b[0].length?a[0].localeCompare(b[0]):a[0].length-b[0].length);
+const hasPrefix=c=>prefixes.has(c);
+const exact=c=>DICT[c]||[];
+const nextChars=c=>following[c]||new Set();
+function phraseCandidates(code,limit=60){
+  const out=[],seen=new Set();
+  for(const [k,list] of phrases) if(k.length>code.length&&k.startsWith(code))
+    for(const w of list) if(w.length>1&&!seen.has(w)){ out.push(w);seen.add(w); if(out.length===limit)return out; }
+  return out;
+}
+let composing='',candidates=[],text='',chineseMode=true,unigram={},bigram={},lastStep='';
+const el=id=>document.getElementById(id);
+function rank(list){
+  if(list.length<2) return list;
+  const prev=text.slice(-1);
+  const score=w=>(unigram[w]||0)+(prev?(bigram[prev+'|'+w]||0)*8:0);
+  return list.map((w,i)=>({w,i,s:score(w)})).sort((a,b)=>b.s-a.s||a.i-b.i).map(x=>x.w);
+}
+function refresh(){
+  const ex=composing?exact(composing):[];
+  const ph=ex.length?phraseCandidates(composing):[];
+  const first=ex.slice(0,1), only=ph.filter(w=>!ex.includes(w)), rest=ex.slice(1).filter(w=>!only.includes(w));
+  candidates=rank(first.concat(only,rest));
+  const toneChars=new Set(['s','d','f','j','_']);
+  const next=[...nextChars(composing)];
+  const isTone=composing.length>0&&candidates.length===0&&next.length>0&&next.every(c=>toneChars.has(c));
+  el('status').textContent=(chineseMode?'許氏注音':'英文字母')+' · '+composing+' · '+candidates.length+' 候選';
+  const c=el('cands'); c.innerHTML='';
+  if(candidates.length) candidates.slice(0,60).forEach((w,i)=>{ const b=document.createElement('button'); b.textContent=w; if(i===0)b.style.background='#e8eef5'; b.onclick=()=>pick(w); c.appendChild(b); });
+  else c.innerHTML='<span class="empty">'+(composing&&isTone?'只剩聲調可選':'尚無候選')+'</span>';
+  el('textbox').innerHTML=(text?text.replace(/\n/g,'<br>'):'')+(composing?'<span class="composing">'+composing+'</span>':'')||'<span style="color:#a8afbd">（輸入框）</span>';
+  el('s-key').classList.toggle('on',lastStep==='key'&&!composing);
+  el('s-code').classList.toggle('on',!!composing&&!isTone&&!candidates.length);
+  el('s-tone').classList.toggle('on',isTone);
+  el('s-cand').classList.toggle('on',candidates.length>0);
+  el('s-done').classList.toggle('on',text.length>0&&!composing);
+  renderKeys(next,isTone);
+}
+function renderKeys(next=[],isTone=false){
+  const k=el('keys'); k.innerHTML='';
+  const toneMap={s:'˙',d:'ˊ',f:'ˇ',j:'ˋ'};
+  const rows=['qwertyuiop','asdfghjkl','zxcvbnm'];
+  rows.forEach((row,ri)=>{
+    const d=document.createElement('div'); d.className='row'+(ri===1?' r2':ri===2?' r3':'');
+    for(const ch of row){
+      const b=document.createElement('button');
+      if(isTone&&toneMap[ch]){ b.textContent=toneMap[ch]; b.className='tone'; b.disabled=!next.includes(ch); }
+      else { b.textContent=ch; if(chineseMode&&composing&&next.includes(ch)) b.className='next'; }
+      b.onclick=()=>chineseMode?handleChineseKey(ch):insert(ch);
+      d.appendChild(b);
+    }
+    k.appendChild(d);
+  });
+  const sb=el('spacebtn');
+  if(isTone){ sb.textContent=next.includes('_')?'ˉ':'ˉ (不可用)'; sb.className='tone'; sb.disabled=!next.includes('_'); }
+  else { sb.textContent='空格 / 一聲'; sb.className=''; sb.disabled=false; }
+}
+function insert(s){ text+=s; lastStep='done'; refresh(); }
+function learn(w){ unigram[w]=(unigram[w]||0)+1; const p=text.slice(-1); if(p)bigram[p+'|'+w]=(bigram[p+'|'+w]||0)+1; el('learned').textContent='目前學習次數：'+Object.values(unigram).reduce((a,b)=>a+b,0); }
+function commit(w,doLearn=false){ if(doLearn)learn(w); insert(w); }
+function clearComposing(){ composing=''; refresh(); }
+function commitFirst(doLearn=false){ if(candidates.length)commit(candidates[0],doLearn); }
+function handleChineseKey(key){
+  lastStep='key';
+  const extended=composing+key;
+  if(candidates.length&&hasPrefix(extended)){ composing=extended; refresh(); return; }
+  if(candidates.length){ commitFirst(); composing=''; candidates=[]; }
+  const nextCode=composing+key;
+  if(hasPrefix(nextCode)){ composing=nextCode; refresh(); }
+  else if(!composing){ insert(key); }
+  else if(hasPrefix(key)){ commitFirst(); composing=key; refresh(); }
+  else { commitFirst(); insert(key); clearComposing(); }
+}
+function handleSpace(){
+  lastStep='key';
+  if(candidates.length){ commitFirst(true); clearComposing(); el('caption').textContent='空白 → 有候選，確認第一個候選並寫入文字。'; return; }
+  const extended=composing+'_';
+  if(composing&&hasPrefix(extended)){ composing=extended; refresh(); el('caption').textContent='空白 → 可延伸成一聲碼，組字繼續。'; return; }
+  commitFirst(); insert(' '); clearComposing();
+  el('caption').textContent='空白 → 無候選也無法延伸，直接輸入空格。';
+}
+function backspace(){
+  lastStep='key';
+  if(composing){ composing=composing.slice(0,-1); refresh(); }
+  else { text=text.slice(0,-1); refresh(); }
+}
+let bpTimer=null, bpLong=false;
+function bpDown(){ bpLong=false; bpTimer=setTimeout(()=>{ bpLong=true; if(composing){ composing=''; candidates=[]; refresh(); el('caption').textContent='長按 backspace → 清空整段鍵碼。'; } },500); }
+function bpUp(){ if(bpTimer){ clearTimeout(bpTimer); bpTimer=null; } }
+function bpClick(){ if(bpLong){ bpLong=false; return; } backspace(); }
+function handleReturn(){ clearComposing(); insert('\n'); }
+let savedComposing='';
+let modeTimer=null, modeLong=false;
+function modeDown(){ modeLong=false; modeTimer=setTimeout(()=>{ modeLong=true; globe(); },500); }
+function modeUp(){ if(modeTimer){ clearTimeout(modeTimer); modeTimer=null; } }
+function toggleMode(){
+  if(modeLong){ modeLong=false; return; }
+  if(chineseMode){
+    const had=candidates.length>0;
+    if(had) commitFirst(true);
+    else if(composing) savedComposing=composing;
+    chineseMode=false; composing=''; candidates=[]; refresh();
+    el('caption').textContent = had ? '切到英文前，先把候選確定進文字。'
+      : (savedComposing ? '切到英文：未完成的鍵碼保留，切回時還原。' : '切到英文字母：按鍵直接輸出。');
+  } else {
+    chineseMode=true; composing=savedComposing; savedComposing=''; refresh();
+    el('caption').textContent = composing ? '切回許氏注音，已還原鍵碼 '+composing+'。' : '切回許氏注音。';
+  }
+}
+function globe(){ el('caption').textContent='長按「中 / EN」→ advanceToNextInputMode()，切到其他鍵盤（demo 不真的切換）。'; }
+function pick(w){ commit(w,true); clearComposing(); el('caption').textContent='點候選「'+w+'」→ learn() + insertText()。'; }
+function wait(ms){ return new Promise(r=>setTimeout(r,ms)); }
+async function demoPhrase(){
+  reset(); lastStep='key';
+  for(const ch of ['z','j']){ handleChineseKey(ch); el('caption').textContent='鍵碼 '+composing+'：'+candidates.length+' 候選，其中已出現詞組「自己」。'; await wait(420); }
+  el('caption').textContent='一音組詞：zj 同時有單字與「自己 / 自給」，但還能延伸，所以先不送出。'; await wait(1100);
+  for(const ch of ['j','e','f']){ handleChineseKey(ch); el('caption').textContent='延續組字 → '+composing; await wait(420); }
+  el('caption').textContent='zjjef 是完整詞碼，候選變成「自己 / 自給」。'; await wait(900);
+  pick('自己');
+}
+async function demoTone(){
+  reset(); lastStep='key'; handleChineseKey('i');
+  el('caption').textContent='按 i 後沒有完整候選，但後續只剩聲調鍵 → 進入聲調階段。'; await wait(1300);
+  handleChineseKey('j');
+  el('caption').textContent='按 j（ˋ）→ ij 有候選「愛、艾、礙…」，聲調恢復字母。'; await wait(1100);
+  handleSpace();
+}
+async function demoSpace(){
+  reset(); lastStep='key';
+  for(const ch of ['c','d']){ handleChineseKey(ch); await wait(450); }
+  el('caption').textContent='cd 的候選：時、十、實…'; await wait(900);
+  handleSpace();
+}
+function reset(){ lastStep=''; composing=''; candidates=[]; text=''; chineseMode=true; savedComposing=''; bpLong=false; modeLong=false; bpUp(); modeUp(); unigram={}; bigram={}; el('learned').textContent='目前學習次數：0'; el('caption').textContent='已清空。'; refresh(); }
+refresh();
+const q=new URLSearchParams(location.search).get('demo');
+if(q==='phrase')demoPhrase(); if(q==='tone')demoTone(); if(q==='space')demoSpace();
+</script>
+</body>
+</html>

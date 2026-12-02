@@ -33,6 +33,18 @@ final class KeyboardViewController: UIInputViewController {
         "s": "˙", "d": "ˊ", "f": "ˇ", "j": "ˋ",
     ]
 
+    /// Primary Bopomofo label for each Hsu key, from the public Hsu layout.
+    /// A few keys have context-dependent readings (j = ㄐ/ㄓ/ˋ, e = ㄧ/ㄝ,
+    /// m = ㄇ/ㄢ, a = ㄟ/ㄘ); the primary reading keeps the highlighted key
+    /// compact while the tone stage still shows its exact tone symbol.
+    private let bopomofoLabels: [Character: String] = [
+        "b": "ㄅ", "p": "ㄆ", "m": "ㄇ", "f": "ㄈ", "d": "ㄉ", "t": "ㄊ",
+        "n": "ㄋ", "l": "ㄌ", "g": "ㄍ", "k": "ㄎ", "h": "ㄏ", "j": "ㄐ",
+        "c": "ㄒ", "r": "ㄖ", "z": "ㄗ", "s": "ㄙ", "e": "ㄝ", "i": "ㄞ",
+        "a": "ㄟ", "o": "ㄡ", "w": "ㄠ", "y": "ㄚ", "v": "ㄑ", "x": "ㄨ",
+        "u": "ㄩ",
+    ]
+
     // MARK: - Lifecycle
 
     override func viewDidLoad() {
@@ -179,6 +191,11 @@ final class KeyboardViewController: UIInputViewController {
         let canContinue = !composing.isEmpty && !isChoosingTone
         for (key, button) in letterButtons where !toneMarks.keys.contains(key) {
             let available = canContinue && nextCharacters.contains(key)
+            // A highlighted key shows its Bopomofo face; other keys stay Latin
+            // so the physical QWERTY mapping remains visible.
+            button.setTitle(available ? (bopomofoLabels[key] ?? String(key)) : String(key),
+                            for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: available ? 20 : 17)
             button.backgroundColor = available
                 ? UIColor.systemBlue.withAlphaComponent(0.16)
                 : UIColor.systemBackground

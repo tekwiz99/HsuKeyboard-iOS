@@ -30,7 +30,7 @@
   .keys button { height:38px; border:1px solid #b6bcc6; background:#fff; color:#111; border-radius:6px; box-shadow:0 1px 0 #9ba2ad; cursor:pointer; font-size:15px; }
   .keys button:disabled { color:#b4bac4; background:#e9ebef; box-shadow:none; }
   .keys button.tone { background:#fff2c4; color:#7a5200; font-size:20px; }
-  .keys button.next { background:#e3f0ff; border-color:#7aa9d8; }
+  .keys button.next { background:#e3f0ff; border-color:#7aa9d8; font-size:20px; }
   .tools { display:grid; grid-template-columns:1fr 1.6fr 1fr 1fr; gap:5px; padding:4px 4px 8px; }
   .tools button { height:38px; border:1px solid #aeb5c0; background:#d8dce3; border-radius:6px; cursor:pointer; font-size:12px; }
   .tools button.tone { background:#fff2c4; color:#7a5200; font-size:18px; }
@@ -110,7 +110,9 @@
           <tr><td>地球鍵整合</td><td>長按「中 / EN」呼叫 <code>advanceToNextInputMode()</code>，不另外佔一顆鍵</td><td>能切換鍵盤，工具列不浪費空間</td></tr>
           <tr><td>切換不丟字</td><td>中/EN 切換前先確認候選；未完成的鍵碼保留，切回時還原</td><td>誤按模式鍵不會浪費整段輸入</td></tr>
           <tr><td>長按 backspace</td><td>長按 0.5 秒清空整段 composing</td><td>不用一直按著退格</td></tr>
+          <tr><td>鍵面注音</td><td>highlight 的鍵改顯示主要注音（如 j→ㄐ、m→ㄇ），其他鍵維持字母</td><td>打字時順便看到許氏對應</td></tr>
         </table>
+        <p class="note">部分鍵有上下文異讀（j 也可能是ㄓ/ˋ、e 可能是ㄧ、m 可能是ㄢ）；目前取主要注音，聲調階段仍顯示精確的 ˙ˊˇˋˉ。日後可再依鍵碼推斷精確注音。</p>
       </div>
       <div class="card" style="margin-top:20px">
         <h2>真實詞彙的許氏鍵碼（取自 hsu-dict.json）</h2>
@@ -134,6 +136,8 @@
 <script>
 /* 由 hsu-dict.json 挑出的示範詞條（候選最多取 12 個） */
 const DICT = {"cd":["時","十","實","石","食","什","拾","蝕","碩","射","蒔","提"],"cdjem_":["時間","十間","時艱"],"ceej":["謝","蟹","楔","洩","屑","卸","瀉","妎","榭","懈","疶","媟"],"ceejceej":["謝謝"],"ceejcees":["謝謝"],"cj":["是","試","事","嗜","士","室","市","式","氏","視","飾","世"],"cjdgs":["是的"],"i_":["唉","埃","哎","哀","挨","ㄞ","欸"],"id":["癌","捱","呆","騃","敳","皚","啀","堐","崖","挨","獃","磑"],"if":["矮","藹","靄","毐","欸","昹","佁","乃","噯","娾","暟","藒"],"ij":["愛","堨","艾","礙","靉","曖","譪","賹","璦","乂","僾","鑀"],"jxl_":["中","忠","鍾","鐘","終","伀","妐","彸","煄","衷","盅","螽"],"jxl_xnd":["中文"],"nef":["你","妳","擬","抳","馜","鑈","苨","隬","儗","薿","昵","旎"],"nefhwf":["你好","妳好"],"pemd":["便","諞","駢","蹁","胼","骿","楩","楄","緶","褊","跰","腁"],"pemded":["便宜"],"tid":["台","臺","抬","檯","邰","颱","苔","籉","薹","炱","齝","跆"],"tidxm_":["台灣","臺灣"],"wd":["磝","敖","鏊","鰲","熬","隞","摮","螯","遨","廒","璈","翱"],"zj":["字","自","恣","眥","漬","倳","孳","髊","剚","扻","胾","牸"],"zjjef":["自己","自給"]};
+/* 公開許氏對應表的主要注音（部分鍵有上下文異讀，這裡取主要讀音） */
+const BOPO={b:'ㄅ',p:'ㄆ',m:'ㄇ',f:'ㄈ',d:'ㄉ',t:'ㄊ',n:'ㄋ',l:'ㄌ',g:'ㄍ',k:'ㄎ',h:'ㄏ',j:'ㄐ',c:'ㄒ',r:'ㄖ',z:'ㄗ',s:'ㄙ',e:'ㄝ',i:'ㄞ',a:'ㄟ',o:'ㄡ',w:'ㄠ',y:'ㄚ',v:'ㄑ',x:'ㄨ',u:'ㄩ'};
 const prefixes=new Set(), following={}, phrases=[];
 for(const code of Object.keys(DICT)){
   phrases.push([code,DICT[code]]);
@@ -187,7 +191,11 @@ function renderKeys(next=[],isTone=false){
     for(const ch of row){
       const b=document.createElement('button');
       if(isTone&&toneMap[ch]){ b.textContent=toneMap[ch]; b.className='tone'; b.disabled=!next.includes(ch); }
-      else { b.textContent=ch; if(chineseMode&&composing&&next.includes(ch)) b.className='next'; }
+      else {
+        const on=chineseMode&&composing&&next.includes(ch);
+        b.textContent=on?(BOPO[ch]||ch):ch;
+        if(on) b.className='next';
+      }
       b.onclick=()=>chineseMode?handleChineseKey(ch):insert(ch);
       d.appendChild(b);
     }

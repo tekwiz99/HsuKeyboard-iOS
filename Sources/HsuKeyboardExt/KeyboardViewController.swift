@@ -45,6 +45,49 @@ final class KeyboardViewController: UIInputViewController {
         "u": "ㄩ",
     ]
 
+    private enum SyllablePosition {
+        case initial, afterInitial, afterMedial, afterFinal
+    }
+
+    /// Where the next key sits in the current Hsu syllable. Tone keys reset
+    /// the syllable, so `jjlewd` (治療) reads its `e` after the ㄌ initial and
+    /// labels it ㄧ rather than ㄝ.
+    private func syllablePosition(in code: String) -> SyllablePosition {
+        let tones: Set<Character> = ["s", "d", "f", "j", "_"]
+        var syllable = ""
+        for ch in code {
+            if tones.contains(ch) { syllable = "" } else { syllable.append(ch) }
+        }
+        guard !syllable.isEmpty else { return .initial }
+        if syllable.count == 1 { return .afterInitial }
+        let rest = syllable.dropFirst()
+        let medials: Set<Character> = ["e", "x", "u"]
+        if let index = rest.firstIndex(where: { medials.contains($0) }) {
+            return rest[index...].dropFirst().isEmpty ? .afterMedial : .afterFinal
+        }
+        return .afterFinal
+    }
+
+    private func bopomofoLabel(for key: Character, code: String) -> String {
+        let position = syllablePosition(in: code)
+        switch key {
+        case "e": return position == .afterInitial ? "ㄧ" : (bopomofoLabels[key] ?? "ㄝ")
+        case "a": return position == .initial ? "ㄘ" : "ㄟ"
+        case "m": return position == .initial ? "ㄇ" : "ㄢ"
+        case "g": return position == .initial ? "ㄍ" : "ㄜ"
+        case "k": return position == .initial ? "ㄎ" : "ㄤ"
+        case "h": return position == .initial ? "ㄏ" : "ㄛ"
+        case "l": return position == .initial ? "ㄌ" : "ㄥ"
+        case "n": return position == .initial ? "ㄋ" : "ㄣ"
+        case "i": return "ㄞ"
+        case "s": return position == .initial ? "ㄙ" : "˙"
+        case "d": return position == .initial ? "ㄉ" : "ˊ"
+        case "f": return position == .initial ? "ㄈ" : "ˇ"
+        case "j": return position == .initial ? "ㄐ" : "ˋ"
+        default: return bopomofoLabels[key] ?? String(key)
+        }
+    }
+
     // MARK: - Lifecycle
 
     override func viewDidLoad() {
@@ -189,17 +232,19 @@ final class KeyboardViewController: UIInputViewController {
         // current code.  Mobile users then see whether to keep typing before
         // committing a candidate instead of guessing from the status label.
         let canContinue = !composing.isEmpty && !isChoosingTone
-        for (key, button) in letterButtons where !toneMarks.keys.contains(key) {
-            let available = canContinue && nextCharacters.contains(key)
-            // A highlighted key shows its Bopomofo face; other keys stay Latin
-            // so the physical QWERTY mapping remains visible.
-            button.setTitle(available ? (bopomofoLabels[key] ?? String(key)) : String(key),
-                            for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: available ? 20 : 17)
-            button.backgroundColor = available
-                ? UIColor.systemBlue.withAlphaComponent(0.16)
-                : UIColor.systemBackground
-            button.setTitleColor(available ? .systemBlue : .label, for: .normal)
+        if !isChoosingTone {
+            for (key, button) in letterButtons {
+                let available = canContinue && nextCharacters.contains(key)
+                // A highlighted key shows its context-aware Bopomofo face;
+                // other keys stay Latin so the physical layout remains visible.
+                button.setTitle(available ? bopomofoLabel(for: key, code: composing) : String(key),
+                                for: .normal)
+                button.titleLabel?.font = .systemFont(ofSize: available ? 20 : 17)
+                button.backgroundColor = available
+                    ? UIColor.systemBlue.withAlphaComponent(0.16)
+                    : UIColor.systemBackground
+                button.setTitleColor(available ? .systemBlue : .label, for: .normal)
+            }
         }
 
         let firstToneAvailable = isChoosingTone && nextCharacters.contains("_")

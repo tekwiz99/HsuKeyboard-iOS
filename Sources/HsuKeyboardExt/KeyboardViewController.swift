@@ -51,17 +51,23 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Where the next key sits in the current Hsu syllable. Tone keys reset
     /// the syllable, so `jjlewd` (治療) reads its `e` after the ㄌ initial and
-    /// labels it ㄧ rather than ㄝ.
+    /// labels it ㄧ; `kgfef` (可以) resets at the tone `f`, so its next `e` is
+    /// a new zero-initial ㄧ. A lone `e`/`x`/`u` is already a medial, so the
+    /// following `e` is ㄝ (as in `eef` 也 or `uej` 月).
     private func syllablePosition(in code: String) -> SyllablePosition {
         let tones: Set<Character> = ["s", "d", "f", "j", "_"]
         var syllable = ""
         for ch in code {
             if tones.contains(ch) { syllable = "" } else { syllable.append(ch) }
         }
-        guard !syllable.isEmpty else { return .initial }
-        if syllable.count == 1 { return .afterInitial }
-        let rest = syllable.dropFirst()
         let medials: Set<Character> = ["e", "x", "u"]
+        guard !syllable.isEmpty else { return .initial }
+        // A lone medial (e/x/u) is a zero-initial syllable, so the next key
+        // is already after a medial rather than after an initial.
+        if syllable.count == 1 {
+            return medials.contains(syllable.first!) ? .afterMedial : .afterInitial
+        }
+        let rest = syllable.dropFirst()
         if let index = rest.firstIndex(where: { medials.contains($0) }) {
             return rest[index...].dropFirst().isEmpty ? .afterMedial : .afterFinal
         }
@@ -71,7 +77,7 @@ final class KeyboardViewController: UIInputViewController {
     private func bopomofoLabel(for key: Character, code: String) -> String {
         let position = syllablePosition(in: code)
         switch key {
-        case "e": return position == .afterInitial ? "ㄧ" : (bopomofoLabels[key] ?? "ㄝ")
+        case "e": return position == .afterMedial || position == .afterFinal ? "ㄝ" : "ㄧ"
         case "a": return position == .initial ? "ㄘ" : "ㄟ"
         case "m": return position == .initial ? "ㄇ" : "ㄢ"
         case "g": return position == .initial ? "ㄍ" : "ㄜ"

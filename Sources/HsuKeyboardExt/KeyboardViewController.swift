@@ -33,6 +33,12 @@ final class KeyboardViewController: UIInputViewController {
     private let toneMarks: [Character: String] = [
         "s": "˙", "d": "ˊ", "f": "ˇ", "j": "ˋ",
     ]
+    private let soundMarks: [Character: String] = [
+        "a": "ㄟ", "e": "ㄧ", "g": "ㄜ", "h": "ㄛ",
+        "i": "ㄞ", "k": "ㄤ", "l": "ㄥ", "m": "ㄢ",
+        "n": "ㄣ", "o": "ㄡ", "u": "ㄩ", "w": "ㄠ",
+        "x": "ㄨ", "y": "ㄚ",
+    ]
 
     /// Primary Bopomofo label for each Hsu key, from the public Hsu layout.
     /// A few keys have context-dependent readings (j = ㄐ/ㄓ/ˋ, e = ㄧ/ㄝ,
@@ -306,6 +312,30 @@ final class KeyboardViewController: UIInputViewController {
             : UIColor.systemBackground
     }
 
+    private func updateSoundKeyAppearance() {
+        let nextCharacters = engine.nextCharacters(for: composing)
+        let toneCharacters = Set(toneMarks.keys).union(["_"])
+        let isChoosingSound = chineseMode
+            && !composing.isEmpty
+            && candidates.isEmpty
+            && !nextCharacters.isEmpty
+            && !nextCharacters.allSatisfy { toneCharacters.contains($0) }
+
+        for (key, button) in letterButtons {
+            let soundMark = soundMarks[key]
+            let showSoundMark = isChoosingSound
+                && nextCharacters.contains(key)
+                && soundMark != nil
+            button.setTitle(showSoundMark ? soundMark : String(key), for: .normal)
+            button.titleLabel?.numberOfLines = 1
+            button.titleLabel?.textAlignment = .center
+            button.titleLabel?.font = .systemFont(ofSize: showSoundMark ? 20 : 17)
+            button.isEnabled = true
+            button.setTitleColor(.label, for: .normal)
+            button.backgroundColor = UIColor.systemBackground
+        }
+    }
+
     @objc private func modeLongPressed(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began else { return }
         modeLongPressTriggered = true
@@ -486,6 +516,7 @@ final class KeyboardViewController: UIInputViewController {
             ? "許氏注音  ·  \(composing)  ·  \(candidates.count) 候選"
             : "英文字母  ·  中 / EN 切回許氏"
         rebuildCandidates()
+        updateSoundKeyAppearance()
         updateToneKeyAppearance()
     }
 }

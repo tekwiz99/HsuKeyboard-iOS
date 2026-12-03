@@ -9,6 +9,7 @@ It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input
 - **Continuous input** — completed tones delimit syllables; unfinished sound shapes continue composing instead of committing too early.
 - **One-syllable phrase suggestions** — completing a first syllable can suggest longer words, such as `自己` or `便宜`.
 - **Adaptive ranking** — confirmed candidates are learned locally to improve future ordering.
+- **Sound-selection stage** — after an initial, available sound keys show their Bopomofo symbols (for example, `i` becomes `ㄞ`).
 - **Tone stage** — when only tones remain, the relevant keys show `˙`, `ˊ`, `ˇ`, `ˋ`, and `ˉ`.
 
 All candidate lookup and adaptive learning run on device. The current learner stores only local selection counts; it does not upload typed text or require Full Access.
@@ -78,6 +79,7 @@ This is an experimental prototype. The Core ML hook has no trained model bundled
 - **連續輸入**：聲調會界定音節；未完成的聲形可繼續組碼，不會太早送出第一候選。
 - **一音組詞**：完成第一個音後，即可顯示以該音開頭的詞組候選，例如「自己」或「便宜」。
 - **本機學習**：點選候選或以空格確認後，會在手機本機記住選字偏好，改善後續排序。
+- **選音階段**：完成聲母後，可接續的音鍵會顯示注音符號，例如 `i` 會顯示為 `ㄞ`。
 - **聲調階段**：只剩聲調可選時，相關按鍵會顯示 `˙`、`ˊ`、`ˇ`、`ˋ` 與 `ˉ`。
 
 候選查詢與學習皆在裝置本機執行；目前只儲存選字統計，不會上傳已輸入的文字，也不需要開啟「完整取用」。

@@ -323,16 +323,20 @@ final class KeyboardViewController: UIInputViewController {
 
         for (key, button) in letterButtons {
             let soundMark = soundMarks[key]
-            let showSoundMark = isChoosingSound
-                && nextCharacters.contains(key)
-                && soundMark != nil
+            let showSoundMark = isChoosingSound && soundMark != nil
+            let isAvailable = nextCharacters.contains(key)
             button.setTitle(showSoundMark ? soundMark : String(key), for: .normal)
             button.titleLabel?.numberOfLines = 1
             button.titleLabel?.textAlignment = .center
             button.titleLabel?.font = .systemFont(ofSize: showSoundMark ? 20 : 17)
             button.isEnabled = true
-            button.setTitleColor(.label, for: .normal)
-            button.backgroundColor = UIColor.systemBackground
+            button.setTitleColor(
+                showSoundMark && !isAvailable ? .secondaryLabel : .label,
+                for: .normal
+            )
+            button.backgroundColor = showSoundMark && isAvailable
+                ? UIColor.systemYellow.withAlphaComponent(0.15)
+                : UIColor.systemBackground
         }
     }
 

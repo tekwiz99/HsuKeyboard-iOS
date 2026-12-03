@@ -241,11 +241,28 @@ final class KeyboardViewController: UIInputViewController {
             candidateStack.addArrangedSubview(label)
             return
         }
-        for word in shown {
+        let context = textDocumentProxy.documentContextBeforeInput
+        for (index, word) in shown.enumerated() {
             let button = makeButton(word, inputKey: "__candidate__\(word)")
             button.setTitleColor(.label, for: .normal)
+            if index == 0 && languageModel.learnedConfidence(for: word, context: context) >= 2 {
+                applyHabitBreathing(to: button)
+            }
             candidateStack.addArrangedSubview(button)
         }
+    }
+
+    private func applyHabitBreathing(to button: UIButton) {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        button.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.14)
+        let pulse = CABasicAnimation(keyPath: "transform.scale")
+        pulse.fromValue = 1.0
+        pulse.toValue = 1.045
+        pulse.duration = 1.1
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        button.layer.add(pulse, forKey: "habitBreathing")
     }
 
     private func updateToneKeyAppearance() {

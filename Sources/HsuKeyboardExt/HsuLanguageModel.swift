@@ -41,6 +41,20 @@ final class HsuLanguageModel {
         defaults.set(bigrams, forKey: bigramKey)
     }
 
+    /// A local-only confidence measure for subtle UI feedback.  It intentionally
+    /// excludes any future Core ML score so the animation reflects learned user
+    /// behaviour rather than an opaque model prediction.
+    func learnedConfidence(for candidate: String, context: String?) -> Int {
+        let unigrams = defaults.dictionary(forKey: unigramKey) as? [String: Int] ?? [:]
+        let bigrams = defaults.dictionary(forKey: bigramKey) as? [String: Int] ?? [:]
+        return score(
+            candidate,
+            previous: context?.last.map(String.init),
+            unigrams: unigrams,
+            bigrams: bigrams
+        )
+    }
+
     private func score(
         _ candidate: String,
         previous: String?,

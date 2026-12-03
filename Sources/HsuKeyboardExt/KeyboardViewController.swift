@@ -256,30 +256,29 @@ final class KeyboardViewController: UIInputViewController {
         // current code.  Mobile users then see whether to keep typing before
         // committing a candidate instead of guessing from the status label.
         let canContinue = !composing.isEmpty && !isChoosingTone
-        if !isChoosingTone {
-            for (key, button) in letterButtons {
-                let available = canContinue && nextCharacters.contains(key)
-                // Highlighted keys show the best-guess reading; keys already
-                // used in the code keep the reading they actually produced.
-                let label: String
-                let color: UIColor
-                if available {
-                    label = bopomofoLabel(for: key, code: composing)
-                    color = .systemBlue
-                } else if let used = keyReadings[key] {
-                    label = used
-                    color = .secondaryLabel
-                } else {
-                    label = String(key)
-                    color = .label
-                }
-                button.setTitle(label, for: .normal)
-                button.titleLabel?.font = .systemFont(ofSize: available ? 20 : 16)
-                button.backgroundColor = available
-                    ? UIColor.systemBlue.withAlphaComponent(0.16)
-                    : UIColor.systemBackground
-                button.setTitleColor(color, for: .normal)
+        for (key, button) in letterButtons {
+            // Tone keys keep their marks during the tone stage; all other keys
+            // still show the reading they produced earlier in the code.
+            if isChoosingTone && toneMarks.keys.contains(key) { continue }
+            let available = canContinue && nextCharacters.contains(key)
+            let label: String
+            let color: UIColor
+            if available {
+                label = bopomofoLabel(for: key, code: composing)
+                color = .systemBlue
+            } else if let used = keyReadings[key] {
+                label = used
+                color = .secondaryLabel
+            } else {
+                label = String(key)
+                color = .label
             }
+            button.setTitle(label, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: available ? 20 : 16)
+            button.backgroundColor = available
+                ? UIColor.systemBlue.withAlphaComponent(0.16)
+                : UIColor.systemBackground
+            button.setTitleColor(color, for: .normal)
         }
 
         let firstToneAvailable = isChoosingTone && nextCharacters.contains("_")

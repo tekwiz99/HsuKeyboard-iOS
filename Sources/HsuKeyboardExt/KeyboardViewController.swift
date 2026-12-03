@@ -58,22 +58,34 @@ final class KeyboardViewController: UIInputViewController {
     /// dictionary look-ahead distinguishes ㄒ/ㄑ from ㄕ/ㄔ (`e_vkf` 一場).
     private func syllablePosition(in code: String) -> SyllablePosition {
         let tones: Set<Character> = ["s", "d", "f", "j", "_"]
-        var syllable = ""
-        for ch in code {
-            if tones.contains(ch) { syllable = "" } else { syllable.append(ch) }
-        }
         let medials: Set<Character> = ["e", "x", "u"]
-        guard !syllable.isEmpty else { return .initial }
-        // A lone medial (e/x/u) is a zero-initial syllable, so the next key
-        // is already after a medial rather than after an initial.
-        if syllable.count == 1 {
-            return medials.contains(syllable.first!) ? .afterMedial : .afterInitial
+        var hasInitial = false
+        var hasMedial = false
+        var hasFinal = false
+        for ch in code {
+            if !hasInitial {
+                // s/d/f/j are initials at the start of a syllable; only later
+                // do they act as tones.
+                hasInitial = true
+                if medials.contains(ch) { hasMedial = true }
+                continue
+            }
+            if tones.contains(ch) {
+                hasInitial = false
+                hasMedial = false
+                hasFinal = false
+                continue
+            }
+            if medials.contains(ch) && !hasMedial {
+                hasMedial = true
+            } else {
+                hasFinal = true
+            }
         }
-        let rest = syllable.dropFirst()
-        if let index = rest.firstIndex(where: { medials.contains($0) }) {
-            return rest[index...].dropFirst().isEmpty ? .afterMedial : .afterFinal
-        }
-        return .afterFinal
+        guard hasInitial else { return .initial }
+        if hasFinal { return .afterFinal }
+        if hasMedial { return .afterMedial }
+        return .afterInitial
     }
 
     private func bopomofoLabel(for key: Character, code: String, next: Character? = nil) -> String {

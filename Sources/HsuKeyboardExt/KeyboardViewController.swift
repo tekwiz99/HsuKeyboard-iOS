@@ -385,11 +385,11 @@ final class KeyboardViewController: UIInputViewController {
 
         let extended = composing + key
 
-        // A visible candidate may also be the first part of a longer word.
-        // Prefer continuing a valid dictionary code (for example, zj → zjjef
-        // for 自己).  If it cannot continue, accept the default and begin the
-        // next sound shape instead.
-        if !candidates.isEmpty && engine.hasPrefix(for: extended) {
+        // A tone completes a Hsu syllable.  The next letter must begin the
+        // next sound shape even if an unrelated multi-word dictionary entry
+        // happens to share the raw prefix (for example, ewj + lid → 要來).
+        let endsWithTone = composing.last == "_" || composing.last.flatMap { toneMarks[$0] } != nil
+        if !candidates.isEmpty && !endsWithTone && engine.hasPrefix(for: extended) {
             composing = extended
             refresh()
             return

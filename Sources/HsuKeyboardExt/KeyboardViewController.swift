@@ -18,6 +18,7 @@ final class KeyboardViewController: UIInputViewController {
     private var candidates: [String] = []
     private var chineseMode = true
     private var savedComposing = ""
+    private var keyReadings: [Character: String] = [:]
     private var modeLongPressTriggered = false
     private var backspaceLongPressTriggered = false
 
@@ -75,7 +76,7 @@ final class KeyboardViewController: UIInputViewController {
         return .afterFinal
     }
 
-    private func bopomofoLabel(for key: Character, code: String) -> String {
+    private func bopomofoLabel(for key: Character, code: String, next: Character? = nil) -> String {
         let position = syllablePosition(in: code)
         switch key {
         case "e": return position == .afterMedial || position == .afterFinal ? "ㄝ" : "ㄧ"
@@ -103,7 +104,7 @@ final class KeyboardViewController: UIInputViewController {
             if let likely = HsuReadings.likelyInitial(in: words, at: syllableIndex) {
                 return likely
             }
-            let following = engine.nextCharacters(for: prefix)
+            let following = next.map { Set([$0]) } ?? engine.nextCharacters(for: prefix)
             let palatal = following.contains("e") || following.contains("u")
             if palatal { return bopomofoLabels[key] ?? String(key) }
             return key == "c" ? "ㄕ" : "ㄔ"
@@ -258,15 +259,26 @@ final class KeyboardViewController: UIInputViewController {
         if !isChoosingTone {
             for (key, button) in letterButtons {
                 let available = canContinue && nextCharacters.contains(key)
-                // A highlighted key shows its context-aware Bopomofo face;
-                // other keys stay Latin so the physical layout remains visible.
-                button.setTitle(available ? bopomofoLabel(for: key, code: composing) : String(key),
-                                for: .normal)
-                button.titleLabel?.font = .systemFont(ofSize: available ? 20 : 17)
+                // Highlighted keys show the best-guess reading; keys already
+                // used in the code keep the reading they actually produced.
+                let label: String
+                let color: UIColor
+                if available {
+                    label = bopomofoLabel(for: key, code: composing)
+                    color = .systemBlue
+                } else if let used = keyReadings[key] {
+                    label = used
+                    color = .secondaryLabel
+                } else {
+                    label = String(key)
+                    color = .label
+                }
+                button.setTitle(label, for: .normal)
+                button.titleLabel?.font = .systemFont(ofSize: available ? 20 : 16)
                 button.backgroundColor = available
                     ? UIColor.systemBlue.withAlphaComponent(0.16)
                     : UIColor.systemBackground
-                button.setTitleColor(available ? .systemBlue : .label, for: .normal)
+                button.setTitleColor(color, for: .normal)
             }
         }
 
@@ -432,7 +444,18 @@ final class KeyboardViewController: UIInputViewController {
         refresh()
     }
 
+    private func updateReadings() {
+        keyReadings = [:]
+        let chars = Array(composing)
+        for (index, ch) in chars.enumerated() {
+            let prefix = String(chars[..<index])
+            let next = index + 1 < chars.count ? chars[index + 1] : nil
+            keyReadings[ch] = bopomofoLabel(for: ch, code: prefix, next: next)
+        }
+    }
+
     private func refresh() {
+        updateReadings()
         let exactCandidates = composing.isEmpty ? [] : engine.candidates(for: composing)
         let phraseCandidates = exactCandidates.isEmpty
             ? []

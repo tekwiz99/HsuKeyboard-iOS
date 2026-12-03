@@ -15,9 +15,9 @@ All candidate lookup and adaptive learning run on device. The current learner st
 
 ## Demo / 輸入流程展示
 
-The interactive browser demo reproduces the iOS keyboard flow: [demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html). Open the file in a browser; append `?demo=phrase`, `?demo=tone`, `?demo=space`, `?demo=jjlewd`, `?demo=keyi`, or `?demo=yichang` to auto-play a flow.
+The interactive browser demo reproduces the iOS keyboard flow: [demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html). Open the file in a browser; append `?demo=phrase`, `?demo=tone`, `?demo=space`, `?demo=jjlewd`, `?demo=keyi`, `?demo=yichang`, or `?demo=de` to auto-play a flow.
 
-互動式網頁 demo 重現 iOS 鍵盤的輸入流程：[demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html)。用瀏覽器開啟即可操作；網址加上 `?demo=phrase`、`?demo=tone`、`?demo=space`、`?demo=jjlewd`、`?demo=keyi` 或 `?demo=yichang` 會自動播放對應流程。
+互動式網頁 demo 重現 iOS 鍵盤的輸入流程：[demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html)。用瀏覽器開啟即可操作；網址加上 `?demo=phrase`、`?demo=tone`、`?demo=space`、`?demo=jjlewd`、`?demo=keyi`、`?demo=yichang` 或 `?demo=de` 會自動播放對應流程。
 
 Continuous input and one-syllable phrase suggestions (`zj → zjjef → 自己`). Highlighted keys show their primary Bopomofo label.
 連續輸入與一音組詞（`zj → zjjef → 自己`）；亮起的鍵會顯示主要注音。
@@ -38,8 +38,13 @@ Highlighted keys use context-aware Bopomofo labels: in `jjlewd` (治療) the `e`
 
 ![Context-aware key label demo: e_vkf](docs/demo-yichang.png)
 
-The demo embeds a 31-entry subset of the 25,000-entry dictionary and mirrors `KeyboardViewController.swift`; it is a visual aid, not a simulator.
-Demo 內嵌正式詞庫（25,000 條）中的 31 條示範詞，流程與 `KeyboardViewController.swift` 一致；它是視覺輔助，不是模擬器。
+Keys already used in the current code keep the reading they produced: in `dgs` (的), `g` shows `ㄜ` and `s` shows `˙`, rather than reverting to the Latin letters.
+已用在目前鍵碼上的按鍵會保留它實際產生的讀音：`dgs`（的）裡 `g` 顯示 `ㄜ`、`s` 顯示 `˙`，而不是變回英文字母。
+
+![Used-key readings demo: dgs](docs/demo-de.png)
+
+The demo embeds a 32-entry subset of the 25,000-entry dictionary and mirrors `KeyboardViewController.swift`; it is a visual aid, not a simulator.
+Demo 內嵌正式詞庫（25,000 條）中的 32 條示範詞，流程與 `KeyboardViewController.swift` 一致；它是視覺輔助，不是模擬器。
 
 ## Build and install
 

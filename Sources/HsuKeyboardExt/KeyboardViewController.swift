@@ -92,10 +92,18 @@ final class KeyboardViewController: UIInputViewController {
         case "f": return position == .initial ? "ㄈ" : "ˇ"
         case "j": return position == .initial ? "ㄐ" : "ˋ"
         case "c", "v":
-            // ㄒ/ㄑ combine with ㄧ/ㄩ; ㄕ/ㄔ take the other finals. Look ahead
-            // through the dictionary: `e_v` is only followed by `k` (一場),
-            // so that `v` is ㄔ, while `v` before `e`/`u` is ㄑ.
-            let following = engine.nextCharacters(for: composing + String(key))
+            // ㄒ/ㄑ and ㄕ/ㄔ share the same keys. Pick the reading of the most
+            // frequent candidate character at this syllable position, then
+            // fall back to a phonotactic look-ahead (ㄐㄑㄒ take ㄧ/ㄩ).
+            let prefix = composing + String(key)
+            let tones: Set<Character> = ["s", "d", "f", "j", "_"]
+            let syllableIndex = composing.reduce(0) { $0 + (tones.contains($1) ? 1 : 0) }
+                + (composing.isEmpty || tones.contains(composing.last!) ? 0 : 1)
+            let words = engine.candidates(for: prefix) + engine.phraseCandidates(startingWith: prefix)
+            if let likely = HsuReadings.likelyInitial(in: words, at: syllableIndex) {
+                return likely
+            }
+            let following = engine.nextCharacters(for: prefix)
             let palatal = following.contains("e") || following.contains("u")
             if palatal { return bopomofoLabels[key] ?? String(key) }
             return key == "c" ? "ㄕ" : "ㄔ"

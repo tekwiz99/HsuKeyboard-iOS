@@ -29,8 +29,8 @@ Tone stage: when only tones remain, `s d f j` and the space key show `˙ ˊ ˇ �
 
 ![Tone stage demo](docs/demo-tone.png)
 
-Highlighted keys use context-aware Bopomofo labels: in `jjlewd` (治療) the `e` after `jjl` shows `ㄧ`, and in `kgfef` (可以) the `e` after the tone `f` is a new zero-initial `ㄧ`. A lone `e`/`x`/`u` is already a medial, so the next `e` is `ㄝ` (as in `eef` 也, `uej` 月). For `c`/`v` the engine looks ahead: in `e_vkf` (一場) the `v` is followed only by `k`, so it is `ㄔ`, not `ㄑ`. Keys such as `a` (`ㄘ` / `ㄟ`) and `m` (`ㄇ` / `ㄢ`) follow the same rule.
-亮起的鍵會依鍵碼上下文顯示注音：`jjlewd`（治療）走到 `jjl` 時，下一個 `e` 顯示 `ㄧ`；`kgfef`（可以）在聲調 `f` 後重置，下一個 `e` 也是新音節的 `ㄧ`。單獨的 `e`/`x`/`u` 已是介音，後面的 `e` 才是 `ㄝ`（如 `eef` 也、`uej` 月）。`c/v` 則查詞庫往後看：`e_vkf`（一場）的 `v` 後面只接 `k`，所以是 `ㄔ` 不是 `ㄑ`。`a`、`m` 等也依位置變化。
+Highlighted keys use context-aware Bopomofo labels: in `jjlewd` (治療) the `e` after `jjl` shows `ㄧ`, and in `kgfef` (可以) the `e` after the tone `f` is a new zero-initial `ㄧ`. A lone `e`/`x`/`u` is already a medial, so the next `e` is `ㄝ` (as in `eef` 也, `uej` 月). For `c`/`v` an embedded character-to-initial table (`HsuReadings.swift`) picks the most frequent candidate reading at the current syllable position: in `e_vkf` (一場), `出` (287 occurrences) makes `v` show `ㄔ`. Keys such as `a` (`ㄘ` / `ㄟ`) and `m` (`ㄇ` / `ㄢ`) follow the same structural rule.
+亮起的鍵會依鍵碼上下文顯示注音：`jjlewd`（治療）走到 `jjl` 時，下一個 `e` 顯示 `ㄧ`；`kgfef`（可以）在聲調 `f` 後重置，下一個 `e` 也是新音節的 `ㄧ`。單獨的 `e`/`x`/`u` 已是介音，後面的 `e` 才是 `ㄝ`（如 `eef` 也、`uej` 月）。`c/v` 用內嵌的字音對照表（`HsuReadings.swift`）在目前音節位置挑最常見的候選讀音：`e_vkf`（一場）的第二字「出」出現 287 次，所以 `v` 顯示 `ㄔ`。`a`、`m` 等則依音節位置判斷。
 
 ![Context-aware key label demo: jjlewd](docs/demo-jjlewd.png)
 
@@ -57,6 +57,7 @@ After installation, enable **許氏鍵盤** in **Settings → General → Keyboa
 - `Sources/HsuKeyboardExt/HsuEngine.swift` — Hsu code lookup and phrase completion.
 - `Sources/HsuKeyboardExt/HsuLanguageModel.swift` — local adaptive n-gram ranking.
 - `Sources/HsuKeyboardExt/hsu-dict.json` — candidate dictionary.
+- `Sources/HsuKeyboardExt/HsuReadings.swift` — compact character-to-initial table for ambiguous J/V/C labels.
 - `MODEL.md` — optional Core ML reranker interface.
 - `demos/hsu-ios-flow-demo.html` — interactive browser demo of the iOS input flow.
 - `docs/` — screenshots embedded in this README.

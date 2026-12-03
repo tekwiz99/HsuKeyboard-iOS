@@ -53,7 +53,8 @@ final class KeyboardViewController: UIInputViewController {
     /// the syllable, so `jjlewd` (治療) reads its `e` after the ㄌ initial and
     /// labels it ㄧ; `kgfef` (可以) resets at the tone `f`, so its next `e` is
     /// a new zero-initial ㄧ. A lone `e`/`x`/`u` is already a medial, so the
-    /// following `e` is ㄝ (as in `eef` 也 or `uej` 月).
+    /// following `e` is ㄝ (as in `eef` 也 or `uej` 月). For `c`/`v`, a
+    /// dictionary look-ahead distinguishes ㄒ/ㄑ from ㄕ/ㄔ (`e_vkf` 一場).
     private func syllablePosition(in code: String) -> SyllablePosition {
         let tones: Set<Character> = ["s", "d", "f", "j", "_"]
         var syllable = ""
@@ -90,6 +91,14 @@ final class KeyboardViewController: UIInputViewController {
         case "d": return position == .initial ? "ㄉ" : "ˊ"
         case "f": return position == .initial ? "ㄈ" : "ˇ"
         case "j": return position == .initial ? "ㄐ" : "ˋ"
+        case "c", "v":
+            // ㄒ/ㄑ combine with ㄧ/ㄩ; ㄕ/ㄔ take the other finals. Look ahead
+            // through the dictionary: `e_v` is only followed by `k` (一場),
+            // so that `v` is ㄔ, while `v` before `e`/`u` is ㄑ.
+            let following = engine.nextCharacters(for: composing + String(key))
+            let palatal = following.contains("e") || following.contains("u")
+            if palatal { return bopomofoLabels[key] ?? String(key) }
+            return key == "c" ? "ㄕ" : "ㄔ"
         default: return bopomofoLabels[key] ?? String(key)
         }
     }

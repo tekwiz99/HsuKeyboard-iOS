@@ -15,9 +15,9 @@ All candidate lookup and adaptive learning run on device. The current learner st
 
 ## Demo / 輸入流程展示
 
-The interactive browser demo reproduces the iOS keyboard flow: [demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html). Open the file in a browser; append `?demo=phrase`, `?demo=tone`, `?demo=space`, `?demo=jjlewd`, or `?demo=keyi` to auto-play a flow.
+The interactive browser demo reproduces the iOS keyboard flow: [demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html). Open the file in a browser; append `?demo=phrase`, `?demo=tone`, `?demo=space`, `?demo=jjlewd`, `?demo=keyi`, or `?demo=yichang` to auto-play a flow.
 
-互動式網頁 demo 重現 iOS 鍵盤的輸入流程：[demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html)。用瀏覽器開啟即可操作；網址加上 `?demo=phrase`、`?demo=tone`、`?demo=space`、`?demo=jjlewd` 或 `?demo=keyi` 會自動播放對應流程。
+互動式網頁 demo 重現 iOS 鍵盤的輸入流程：[demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html)。用瀏覽器開啟即可操作；網址加上 `?demo=phrase`、`?demo=tone`、`?demo=space`、`?demo=jjlewd`、`?demo=keyi` 或 `?demo=yichang` 會自動播放對應流程。
 
 Continuous input and one-syllable phrase suggestions (`zj → zjjef → 自己`). Highlighted keys show their primary Bopomofo label.
 連續輸入與一音組詞（`zj → zjjef → 自己`）；亮起的鍵會顯示主要注音。
@@ -29,15 +29,17 @@ Tone stage: when only tones remain, `s d f j` and the space key show `˙ ˊ ˇ �
 
 ![Tone stage demo](docs/demo-tone.png)
 
-Highlighted keys use context-aware Bopomofo labels: in `jjlewd` (治療) the `e` after `jjl` shows `ㄧ`, and in `kgfef` (可以) the `e` after the tone `f` is a new zero-initial `ㄧ`. A lone `e`/`x`/`u` is already a medial, so the next `e` is `ㄝ` (as in `eef` 也, `uej` 月). Keys such as `a` (`ㄘ` / `ㄟ`) and `m` (`ㄇ` / `ㄢ`) follow the same rule.
-亮起的鍵會依鍵碼上下文顯示注音：`jjlewd`（治療）走到 `jjl` 時，下一個 `e` 顯示 `ㄧ`；`kgfef`（可以）在聲調 `f` 後重置，下一個 `e` 也是新音節的 `ㄧ`。單獨的 `e`/`x`/`u` 已是介音，後面的 `e` 才是 `ㄝ`（如 `eef` 也、`uej` 月）。`a`、`m` 等也依位置變化。
+Highlighted keys use context-aware Bopomofo labels: in `jjlewd` (治療) the `e` after `jjl` shows `ㄧ`, and in `kgfef` (可以) the `e` after the tone `f` is a new zero-initial `ㄧ`. A lone `e`/`x`/`u` is already a medial, so the next `e` is `ㄝ` (as in `eef` 也, `uej` 月). For `c`/`v` the engine looks ahead: in `e_vkf` (一場) the `v` is followed only by `k`, so it is `ㄔ`, not `ㄑ`. Keys such as `a` (`ㄘ` / `ㄟ`) and `m` (`ㄇ` / `ㄢ`) follow the same rule.
+亮起的鍵會依鍵碼上下文顯示注音：`jjlewd`（治療）走到 `jjl` 時，下一個 `e` 顯示 `ㄧ`；`kgfef`（可以）在聲調 `f` 後重置，下一個 `e` 也是新音節的 `ㄧ`。單獨的 `e`/`x`/`u` 已是介音，後面的 `e` 才是 `ㄝ`（如 `eef` 也、`uej` 月）。`c/v` 則查詞庫往後看：`e_vkf`（一場）的 `v` 後面只接 `k`，所以是 `ㄔ` 不是 `ㄑ`。`a`、`m` 等也依位置變化。
 
 ![Context-aware key label demo: jjlewd](docs/demo-jjlewd.png)
 
 ![Context-aware key label demo: kgfef](docs/demo-keyi.png)
 
-The demo embeds a 30-entry subset of the 25,000-entry dictionary and mirrors `KeyboardViewController.swift`; it is a visual aid, not a simulator.
-Demo 內嵌正式詞庫（25,000 條）中的 30 條示範詞，流程與 `KeyboardViewController.swift` 一致；它是視覺輔助，不是模擬器。
+![Context-aware key label demo: e_vkf](docs/demo-yichang.png)
+
+The demo embeds a 31-entry subset of the 25,000-entry dictionary and mirrors `KeyboardViewController.swift`; it is a visual aid, not a simulator.
+Demo 內嵌正式詞庫（25,000 條）中的 31 條示範詞，流程與 `KeyboardViewController.swift` 一致；它是視覺輔助，不是模擬器。
 
 ## Build and install
 

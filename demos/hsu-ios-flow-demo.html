@@ -82,6 +82,7 @@
         <button onclick="demoSpace()">▶ 空白確認</button>
         <button onclick="demoJiliao()">▶ jjlewd 的 e=ㄧ</button>
         <button onclick="demoKeyi()">▶ kgfef 的 e=ㄧ</button>
+        <button onclick="demoYichang()">▶ e_vkf 的 v=ㄔ</button>
         <button class="ghost" onclick="reset()">清空</button>
       </div>
     </div>
@@ -114,7 +115,7 @@
           <tr><td>長按 backspace</td><td>長按 0.5 秒清空整段 composing</td><td>不用一直按著退格</td></tr>
           <tr><td>鍵面注音</td><td>highlight 的鍵改顯示主要注音（如 j→ㄐ、m→ㄇ），其他鍵維持字母</td><td>打字時順便看到許氏對應</td></tr>
         </table>
-        <p class="note">已依鍵碼上下文判斷異讀：例如 <code>jjlewd</code>（治療）走到 <code>jjl</code> 時，下一個 <code>e</code> 顯示 <code>ㄧ</code> 而不是 <code>ㄝ</code>；<code>a</code> 在聲母位置是 <code>ㄘ</code>、韻母位置是 <code>ㄟ</code>；<code>m</code> 是 <code>ㄇ/ㄢ</code>。<code>kgfef</code>（可以）在聲調 <code>f</code> 後重置，下一個 <code>e</code> 也是新音節的 <code>ㄧ</code>；而 <code>eef</code>（也）、<code>uej</code>（月）的第二個 <code>e</code> 才是 <code>ㄝ</code>。<code>j</code> 的 <code>ㄓ/ㄐ</code> 差異仍取主要讀音；聲調階段顯示精確的 <code>˙ˊˇˋˉ</code>。</p>
+        <p class="note">已依鍵碼上下文判斷異讀：例如 <code>jjlewd</code>（治療）走到 <code>jjl</code> 時，下一個 <code>e</code> 顯示 <code>ㄧ</code> 而不是 <code>ㄝ</code>；<code>a</code> 在聲母位置是 <code>ㄘ</code>、韻母位置是 <code>ㄟ</code>；<code>m</code> 是 <code>ㄇ/ㄢ</code>。<code>kgfef</code>（可以）在聲調 <code>f</code> 後重置，下一個 <code>e</code> 也是新音節的 <code>ㄧ</code>；而 <code>eef</code>（也）、<code>uej</code>（月）的第二個 <code>e</code> 才是 <code>ㄝ</code>。<code>c/v</code> 會查詞庫往後看：<code>e_vkf</code>（一場）的 <code>v</code> 後面只接 <code>k</code>，所以是 <code>ㄔ</code> 不是 <code>ㄑ</code>；<code>j</code> 的 <code>ㄓ/ㄐ</code> 差異仍取主要讀音，聲調階段顯示精確的 <code>˙ˊˇˋˉ</code>。</p>
       </div>
       <div class="card" style="margin-top:20px">
         <h2>真實詞彙的許氏鍵碼（取自 hsu-dict.json）</h2>
@@ -126,7 +127,7 @@
           <tr><td>中文</td><td><code>jxl_xnd</code></td><td>台灣</td><td><code>tidxm_</code></td></tr>
           <tr><td>治療</td><td><code>jjlewd</code></td><td>今天</td><td><code>jen_tem_</code></td></tr>
         </table>
-        <p class="note">Demo 內嵌的是從正式詞庫（25,000 條）挑出的 30 條與示範前綴，關鍵流程與 App 一致；實際 App 使用完整詞庫。</p>
+        <p class="note">Demo 內嵌的是從正式詞庫（25,000 條）挑出的 31 條與示範前綴，關鍵流程與 App 一致；實際 App 使用完整詞庫。</p>
       </div>
       <div class="card" style="margin-top:20px">
         <h2>本機自適應排序</h2>
@@ -138,7 +139,7 @@
 </div>
 <script>
 /* 由 hsu-dict.json 挑出的示範詞條（候選最多取 12 個） */
-const DICT = {"cd":["時","十","實","石","食","什","拾","蝕","碩","射","蒔","提"],"cdjem_":["時間","十間","時艱"],"ceej":["謝","蟹","楔","洩","屑","卸","瀉","妎","榭","懈","疶","媟"],"ceejceej":["謝謝"],"ceejcees":["謝謝"],"cj":["是","試","事","嗜","士","室","市","式","氏","視","飾","世"],"cjdgs":["是的"],"i_":["唉","埃","哎","哀","挨","ㄞ","欸"],"id":["癌","捱","呆","騃","敳","皚","啀","堐","崖","挨","獃","磑"],"if":["矮","藹","靄","毐","欸","昹","佁","乃","噯","娾","暟","藒"],"ij":["愛","堨","艾","礙","靉","曖","譪","賹","璦","乂","僾","鑀"],"jxl_":["中","忠","鍾","鐘","終","伀","妐","彸","煄","衷","盅","螽"],"jxl_xnd":["中文"],"nef":["你","妳","擬","抳","馜","鑈","苨","隬","儗","薿","昵","旎"],"nefhwf":["你好","妳好"],"pemd":["便","諞","駢","蹁","胼","骿","楩","楄","緶","褊","跰","腁"],"pemded":["便宜"],"tid":["台","臺","抬","檯","邰","颱","苔","籉","薹","炱","齝","跆"],"tidxm_":["台灣","臺灣"],"wd":["磝","敖","鏊","鰲","熬","隞","摮","螯","遨","廒","璈","翱"],"zj":["字","自","恣","眥","漬","倳","孳","髊","剚","扻","胾","牸"],"zjjef":["自己","自給"],"jj":["至","志","智","製","置","致","制","治","誌","郅","緻","滯"],"jjlewd":["治療"],"jen_":["今","金","禁","津","筋","浸","斤","巾","襟","珒","衿","祲"],"jen_tem_":["今天"],"kgf":["可","堁","渴","閜","坷","岢","敤","嶱"],"kgfef":["可以"],"e_":["一","依","衣","醫","伊","壹","揖","漪"],"e_eej":["一夜","一頁","一葉"]};
+const DICT = {"cd":["時","十","實","石","食","什","拾","蝕","碩","射","蒔","提"],"cdjem_":["時間","十間","時艱"],"ceej":["謝","蟹","楔","洩","屑","卸","瀉","妎","榭","懈","疶","媟"],"ceejceej":["謝謝"],"ceejcees":["謝謝"],"cj":["是","試","事","嗜","士","室","市","式","氏","視","飾","世"],"cjdgs":["是的"],"i_":["唉","埃","哎","哀","挨","ㄞ","欸"],"id":["癌","捱","呆","騃","敳","皚","啀","堐","崖","挨","獃","磑"],"if":["矮","藹","靄","毐","欸","昹","佁","乃","噯","娾","暟","藒"],"ij":["愛","堨","艾","礙","靉","曖","譪","賹","璦","乂","僾","鑀"],"jxl_":["中","忠","鍾","鐘","終","伀","妐","彸","煄","衷","盅","螽"],"jxl_xnd":["中文"],"nef":["你","妳","擬","抳","馜","鑈","苨","隬","儗","薿","昵","旎"],"nefhwf":["你好","妳好"],"pemd":["便","諞","駢","蹁","胼","骿","楩","楄","緶","褊","跰","腁"],"pemded":["便宜"],"tid":["台","臺","抬","檯","邰","颱","苔","籉","薹","炱","齝","跆"],"tidxm_":["台灣","臺灣"],"wd":["磝","敖","鏊","鰲","熬","隞","摮","螯","遨","廒","璈","翱"],"zj":["字","自","恣","眥","漬","倳","孳","髊","剚","扻","胾","牸"],"zjjef":["自己","自給"],"jj":["至","志","智","製","置","致","制","治","誌","郅","緻","滯"],"jjlewd":["治療"],"jen_":["今","金","禁","津","筋","浸","斤","巾","襟","珒","衿","祲"],"jen_tem_":["今天"],"kgf":["可","堁","渴","閜","坷","岢","敤","嶱"],"kgfef":["可以"],"e_":["一","依","衣","醫","伊","壹","揖","漪"],"e_eej":["一夜","一頁","一葉"],"e_vkf":["一場"]};
 /* 公開許氏對應表的主要注音（部分鍵有上下文異讀，這裡取主要讀音） */
 const BOPO={b:'ㄅ',p:'ㄆ',m:'ㄇ',f:'ㄈ',d:'ㄉ',t:'ㄊ',n:'ㄋ',l:'ㄌ',g:'ㄍ',k:'ㄎ',h:'ㄏ',j:'ㄐ',c:'ㄒ',r:'ㄖ',z:'ㄗ',s:'ㄙ',e:'ㄝ',i:'ㄞ',a:'ㄟ',o:'ㄡ',w:'ㄠ',y:'ㄚ',v:'ㄑ',x:'ㄨ',u:'ㄩ'};
 const TONES=new Set(['s','d','f','j','_']), MEDIALS=new Set(['e','x','u']);
@@ -166,6 +167,11 @@ function bopoLabel(ch,code){
     case 'd': return pos==='initial'?'ㄉ':'ˊ';
     case 'f': return pos==='initial'?'ㄈ':'ˇ';
     case 'j': return pos==='initial'?'ㄐ':'ˋ';
+    case 'c': case 'v': {
+      const after=following[composing+ch]||new Set();
+      const palatal=after.has('e')||after.has('u');
+      return palatal?(BOPO[ch]||ch):(ch==='c'?'ㄕ':'ㄔ');
+    }
     default: return BOPO[ch]||ch;
   }
 }
@@ -316,6 +322,11 @@ async function demoKeyi(){
   for(const ch of ['k','g','f']){ handleChineseKey(ch); await wait(520); }
   el('caption').textContent='kgf 之後下一個 e 是新音節的 ㄧ（可以 = ㄎㄜˇ ㄧˇ）。';
 }
+async function demoYichang(){
+  reset(); lastStep='key';
+  for(const ch of ['e','_','v']){ handleChineseKey(ch); await wait(520); }
+  el('caption').textContent='e_v 之後只接 k，所以 v 是 ㄔ（一場 = ㄧˋ ㄔㄤˊ），不是 ㄑ。';
+}
 async function demoSpace(){
   reset(); lastStep='key';
   for(const ch of ['c','d']){ handleChineseKey(ch); await wait(450); }
@@ -325,7 +336,7 @@ async function demoSpace(){
 function reset(){ lastStep=''; composing=''; candidates=[]; text=''; chineseMode=true; savedComposing=''; bpLong=false; modeLong=false; bpUp(); modeUp(); unigram={}; bigram={}; el('learned').textContent='目前學習次數：0'; el('caption').textContent='已清空。'; refresh(); }
 refresh();
 const q=new URLSearchParams(location.search).get('demo');
-if(q==='phrase')demoPhrase(); if(q==='tone')demoTone(); if(q==='space')demoSpace(); if(q==='jjlewd')demoJiliao(); if(q==='keyi')demoKeyi();
+if(q==='phrase')demoPhrase(); if(q==='tone')demoTone(); if(q==='space')demoSpace(); if(q==='jjlewd')demoJiliao(); if(q==='keyi')demoKeyi(); if(q==='yichang')demoYichang();
 </script>
 </body>
 </html>

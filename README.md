@@ -15,6 +15,12 @@ It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input
 
 All candidate lookup and adaptive learning run on device. The current learner stores only local selection counts; it does not upload typed text or require Full Access.
 
+## Data source / 資料來源
+
+`Sources/HsuKeyboardExt/hsu-dict.json` is generated from the Hsu (許氏) key-code tables derived from [libchewing](https://github.com/chewing/libchewing) and [libchewing-data](https://github.com/chewing/libchewing-data) (`dict/chewing/word.csv` and `tsi.csv`). libchewing is licensed under **LGPL-2.1-or-later**; see its `COPYING`. Only the generated data is bundled here (including the small subset embedded in the demo); no libchewing source code is included.
+
+`Sources/HsuKeyboardExt/hsu-dict.json` 是從 [libchewing](https://github.com/chewing/libchewing) 與 [libchewing-data](https://github.com/chewing/libchewing-data) 的許氏鍵碼資料（`dict/chewing/word.csv`、`tsi.csv`）轉換產生。libchewing 採 **LGPL-2.1-or-later** 授權，詳見其 `COPYING`。本專案只內嵌產生的資料（包含 demo 的示範子集），不含 libchewing 原始碼。
+
 ## Demo / 輸入流程展示
 
 The interactive browser demo reproduces the iOS keyboard flow: [demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html). Open the file in a browser; append `?demo=phrase`, `?demo=tone`, `?demo=space`, `?demo=jjlewd`, `?demo=keyi`, `?demo=yichang`, or `?demo=de` to auto-play a flow.

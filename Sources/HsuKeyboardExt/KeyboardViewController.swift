@@ -516,6 +516,20 @@ final class KeyboardViewController: UIInputViewController {
         if !composing.isEmpty {
             pendingAutomaticCommit = nil
         }
+
+        // 免調 can still accept a familiar legacy tone tap when it completes
+        // the current sound. For example, `be` already means 比／筆 here, but
+        // a user with the old muscle memory may finish it as `bef`. Only
+        // absorb the key when the tone-explicit lookup is an exact hit, so an
+        // actual next syllable beginning with f/d/j/s remains available.
+        if let toneKey = key.first,
+           toneMarks[toneKey] != nil,
+           !engine.candidates(for: composing + key).isEmpty {
+            awaitingCandidateConfirmation = false
+            refresh()
+            return
+        }
+
         let extended = composing + key
         if !candidates.isEmpty && engine.hasToneFreePrefix(for: extended) {
             composing = extended

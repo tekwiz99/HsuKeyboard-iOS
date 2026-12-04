@@ -264,7 +264,7 @@ final class KeyboardViewController: UIInputViewController {
             && candidates.isEmpty
             && !nextCharacters.isEmpty
             && nextCharacters.allSatisfy { toneCharacters.contains($0) }
-        for (key, mark) in toneMarks {
+        for key in toneMarks.keys {
             guard let button = letterButtons[key] else { continue }
             let available = isChoosingTone && nextCharacters.contains(key)
             // Hsu is learned by key position, so the keyboard always keeps

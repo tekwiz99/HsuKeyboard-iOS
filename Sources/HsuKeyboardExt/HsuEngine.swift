@@ -12,6 +12,7 @@ final class HsuEngine {
     private var toneFreePhraseEntries: [(code: String, candidates: [String])] = []
     private var toneFreeSyllableCandidates: [String: [String]] = [:]
     private var toneFreeSyllablePrefixes: Set<String> = []
+    private var toneFreeCandidateOccurrences: [String: [String: Int]] = [:]
 
     init() {
         guard let url = Bundle.module.url(forResource: "hsu-dict", withExtension: "json"),
@@ -36,7 +37,10 @@ final class HsuEngine {
                 ? $0.code < $1.code
                 : $0.code.count < $1.code.count
         }
-        for code in table.keys {
+        // JSON dictionaries do not promise iteration order. A stable order is
+        // important here because the first candidates are the ones visible on
+        // a phone and passed to the small reranker.
+        for code in table.keys.sorted() {
             var prefix = ""
             for character in code {
                 if !prefix.isEmpty {
@@ -55,8 +59,11 @@ final class HsuEngine {
                 toneFreePrefix.append(character)
                 toneFreePrefixes.insert(toneFreePrefix)
             }
-            for candidate in table[code] ?? [] where !(toneFreeTable[toneFree] ?? []).contains(candidate) {
-                toneFreeTable[toneFree, default: []].append(candidate)
+            for candidate in table[code] ?? [] {
+                toneFreeCandidateOccurrences[toneFree, default: [:]][candidate, default: 0] += 1
+                if !(toneFreeTable[toneFree] ?? []).contains(candidate) {
+                    toneFreeTable[toneFree, default: []].append(candidate)
+                }
             }
 
             if isSingleSyllableCode(code) {
@@ -70,6 +77,33 @@ final class HsuEngine {
                     toneFreeSyllablePrefixes.insert(syllablePrefix)
                 }
             }
+
+        // Favour a character that occurs in more than one tone bucket, while
+        // reserving a few first-page places for exact multi-syllable words.
+        // Thus `jew` exposes both 較 and 祇要 instead of making the user page
+        // through every homophone or every phrase first.
+        for code in toneFreeTable.keys {
+            let original = toneFreeTable[code] ?? []
+            let positions = Dictionary(uniqueKeysWithValues: original.enumerated().map { ($0.element, $0.offset) })
+            let occurrences = toneFreeCandidateOccurrences[code] ?? [:]
+            let sorted = original.sorted { lhs, rhs in
+                let leftIsCharacter = lhs.count == 1
+                let rightIsCharacter = rhs.count == 1
+                if leftIsCharacter != rightIsCharacter { return leftIsCharacter }
+                let leftCount = occurrences[lhs, default: 0]
+                let rightCount = occurrences[rhs, default: 0]
+                if leftCount != rightCount { return leftCount > rightCount }
+                return positions[lhs, default: .max] < positions[rhs, default: .max]
+            }
+            let characters = sorted.filter { $0.count == 1 }
+            let phrases = sorted.filter { $0.count > 1 }
+            let featuredCharacterCount = 6
+            let featuredPhraseCount = 3
+            toneFreeTable[code] = Array(characters.prefix(featuredCharacterCount))
+                + Array(phrases.prefix(featuredPhraseCount))
+                + Array(characters.dropFirst(featuredCharacterCount))
+                + Array(phrases.dropFirst(featuredPhraseCount))
+        }
         }
     }
 

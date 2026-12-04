@@ -27,18 +27,18 @@ The interactive browser demo reproduces the iOS keyboard flow: [demos/hsu-ios-fl
 
 互動式網頁 demo 重現 iOS 鍵盤的輸入流程：[demos/hsu-ios-flow-demo.html](demos/hsu-ios-flow-demo.html)。用瀏覽器開啟即可操作；網址加上 `?demo=phrase`、`?demo=tone`、`?demo=space`、`?demo=jjlewd`、`?demo=keyi`、`?demo=yichang` 或 `?demo=de` 會自動播放對應流程。
 
-Continuous input and one-syllable phrase suggestions (`zj → zjjef → 自己`). Highlighted keys show their primary Bopomofo label.
-連續輸入與一音組詞（`zj → zjjef → 自己`）；亮起的鍵會顯示主要注音。
+Continuous input and one-syllable phrase suggestions (`zj → zjjef → 自己`). Keycaps remain English QWERTY; the live composition line shows both Bopomofo and the typed Hsu code, while highlighting valid next keys.
+連續輸入與一音組詞（`zj → zjjef → 自己`）。鍵帽維持英文 QWERTY；上方即時顯示注音與已按的許氏鍵碼，並以底色提示可接續的按鍵。
 
 ![Continuous input demo](docs/demo-phrase.png)
 
-Tone stage: when only tones remain, `s d f j` and the space key show `˙ ˊ ˇ ˋ ˉ`.
-聲調階段：只剩聲調可選時，`s d f j` 與空格顯示 `˙ ˊ ˇ ˋ ˉ`。
+Tone stage: when only tones remain, the English `s d f j` and Space key are highlighted; the composition line immediately shows `˙ ˊ ˇ ˋ ˉ`.
+聲調階段：只剩聲調可選時，英文 `s d f j` 與空格鍵會反白；聲調 `˙ ˊ ˇ ˋ ˉ` 即時顯示於上方組字列。
 
 ![Tone stage demo](docs/demo-tone.png)
 
-Highlighted keys use context-aware Bopomofo labels: in `jjlewd` (治療) the `e` after `jjl` shows `ㄧ`, and in `kgfef` (可以) the `e` after the tone `f` is a new zero-initial `ㄧ`. A lone `e`/`x`/`u` is already a medial, so the next `e` is `ㄝ` (as in `eef` 也, `uej` 月). For `c`/`v` an embedded character-to-initial table (`HsuReadings.swift`) picks the most frequent candidate reading at the current syllable position: in `e_vkf` (一場), `出` (287 occurrences) makes `v` show `ㄔ`. Keys such as `a` (`ㄘ` / `ㄟ`) and `m` (`ㄇ` / `ㄢ`) follow the same structural rule.
-亮起的鍵會依鍵碼上下文顯示注音：`jjlewd`（治療）走到 `jjl` 時，下一個 `e` 顯示 `ㄧ`；`kgfef`（可以）在聲調 `f` 後重置，下一個 `e` 也是新音節的 `ㄧ`。單獨的 `e`/`x`/`u` 已是介音，後面的 `e` 才是 `ㄝ`（如 `eef` 也、`uej` 月）。`c/v` 用內嵌的字音對照表（`HsuReadings.swift`）在目前音節位置挑最常見的候選讀音：`e_vkf`（一場）的第二字「出」出現 287 次，所以 `v` 顯示 `ㄔ`。`a`、`m` 等則依音節位置判斷。
+The live Bopomofo composition is context-aware: in `jjlewd` (治療), `e` after `jjl` is `ㄧ`; after the tone in `kgfef` (可以), `e` starts a new zero-initial `ㄧ`. A lone `e`/`x`/`u` is already a medial, so the next `e` is `ㄝ` (as in `eef` 也 and `uej` 月). `c`/`v` use the embedded reading table (`HsuReadings.swift`) to choose the most likely initial in the current syllable.
+上方即時注音會依鍵碼上下文判斷：`jjlewd`（治療）中，`jjl` 後的 `e` 是 `ㄧ`；`kgfef`（可以）在聲調 `f` 後，`e` 重設為新音節的 `ㄧ`。單獨的 `e`/`x`/`u` 已是介音，後面的 `e` 才是 `ㄝ`（如 `eef` 也、`uej` 月）。`c/v` 透過內嵌字音對照表（`HsuReadings.swift`）選擇目前音節最可能的聲母。
 
 ![Context-aware key label demo: jjlewd](docs/demo-jjlewd.png)
 
@@ -46,8 +46,8 @@ Highlighted keys use context-aware Bopomofo labels: in `jjlewd` (治療) the `e`
 
 ![Context-aware key label demo: e_vkf](docs/demo-yichang.png)
 
-Keys already used in the current code keep the reading they produced: in `dgs` (的), `g` shows `ㄜ` and `s` shows `˙`, rather than reverting to the Latin letters.
-已用在目前鍵碼上的按鍵會保留它實際產生的讀音：`dgs`（的）裡 `g` 顯示 `ㄜ`、`s` 顯示 `˙`，而不是變回英文字母。
+For example, `dgs` (的) displays `ㄉㄜ˙ · dgs` immediately, while the keys themselves stay as `d`, `g`, and `s`.
+例如輸入 `dgs`（的）時，上方立即顯示 `ㄉㄜ˙ · dgs`；鍵帽本身仍是 `d`、`g`、`s`。
 
 ![Used-key readings demo: dgs](docs/demo-de.png)
 
@@ -87,8 +87,8 @@ This is an experimental prototype. The Core ML hook has no trained model bundled
 - **一音組詞**：完成第一個音後，即可顯示以該音開頭的詞組候選，例如「自己」或「便宜」。
 - **本機學習**：點選候選或以空格確認後，會在手機本機記住選字偏好，改善後續排序。
 - **選字呼吸**：經常確認的第一候選會以輕微呼吸提示本機信心；系統啟用「減少動態效果」時不播放動畫。
-- **選音階段**：完成聲母後，音鍵會顯示注音符號，例如 `e` 顯示為 `ㄧ`、`w` 顯示為 `ㄠ`、`i` 顯示為 `ㄞ`；可接續的選項會反白。
-- **聲調階段**：只剩聲調可選時，相關按鍵會顯示 `˙`、`ˊ`、`ˇ`、`ˋ` 與 `ˉ`。
+- **即時注音**：鍵帽固定為英文 QWERTY；上方同步顯示目前鍵碼的注音、原始鍵碼與候選數。
+- **選音與聲調提示**：可接續的英文鍵會反白；聲調 `˙`、`ˊ`、`ˇ`、`ˋ`、`ˉ` 顯示於上方組字列。
 
 候選查詢與學習皆在裝置本機執行；目前只儲存選字統計，不會上傳已輸入的文字，也不需要開啟「完整取用」。
 

@@ -18,7 +18,6 @@ final class KeyboardViewController: UIInputViewController {
     private var candidates: [String] = []
     private var chineseMode = true
     private var savedComposing = ""
-    private var keyReadings: [Character: String] = [:]
     private var modeLongPressTriggered = false
     private var backspaceLongPressTriggered = false
 
@@ -33,13 +32,6 @@ final class KeyboardViewController: UIInputViewController {
     private let toneMarks: [Character: String] = [
         "s": "˙", "d": "ˊ", "f": "ˇ", "j": "ˋ",
     ]
-    private let soundMarks: [Character: String] = [
-        "a": "ㄟ", "e": "ㄧ", "g": "ㄜ", "h": "ㄛ",
-        "i": "ㄞ", "k": "ㄤ", "l": "ㄥ", "m": "ㄢ",
-        "n": "ㄣ", "o": "ㄡ", "u": "ㄩ", "w": "ㄠ",
-        "x": "ㄨ", "y": "ㄚ",
-    ]
-
     /// Primary Bopomofo label for each Hsu key, from the public Hsu layout.
     /// A few keys have context-dependent readings (j = ㄐ/ㄓ/ˋ, e = ㄧ/ㄝ,
     /// m = ㄇ/ㄢ, a = ㄟ/ㄘ); the primary reading keeps the highlighted key
@@ -275,11 +267,14 @@ final class KeyboardViewController: UIInputViewController {
         for (key, mark) in toneMarks {
             guard let button = letterButtons[key] else { continue }
             let available = isChoosingTone && nextCharacters.contains(key)
-            button.setTitle(isChoosingTone ? mark : String(key), for: .normal)
+            // Hsu is learned by key position, so the keyboard always keeps
+            // its English QWERTY legends. The composition line above is the
+            // live phonetic feedback instead of replacing keycaps.
+            button.setTitle(String(key), for: .normal)
             button.titleLabel?.numberOfLines = 1
             button.titleLabel?.textAlignment = .center
-            button.titleLabel?.font = .systemFont(ofSize: isChoosingTone ? 22 : 17)
-            button.isEnabled = !isChoosingTone || available
+            button.titleLabel?.font = .systemFont(ofSize: 17)
+            button.isEnabled = true
             button.setTitleColor(
                 isChoosingTone ? (available ? .systemBlue : .secondaryLabel) : .label,
                 for: .normal
@@ -292,34 +287,22 @@ final class KeyboardViewController: UIInputViewController {
         // committing a candidate instead of guessing from the status label.
         let canContinue = !composing.isEmpty && !isChoosingTone
         for (key, button) in letterButtons {
-            // Tone keys keep their marks during the tone stage; all other keys
-            // still show the reading they produced earlier in the code.
+            // Tone keys receive their styling above. Every key keeps its
+            // English legend; the colour is only a next-key hint.
             if isChoosingTone && toneMarks.keys.contains(key) { continue }
             let available = canContinue && nextCharacters.contains(key)
-            let label: String
-            let color: UIColor
-            if available {
-                label = bopomofoLabel(for: key, code: composing)
-                color = .systemBlue
-            } else if let used = keyReadings[key] {
-                label = used
-                color = .secondaryLabel
-            } else {
-                label = String(key)
-                color = .label
-            }
-            button.setTitle(label, for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: available ? 20 : 16)
+            button.setTitle(String(key), for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 17)
             button.backgroundColor = available
                 ? UIColor.systemBlue.withAlphaComponent(0.16)
                 : UIColor.systemBackground
-            button.setTitleColor(color, for: .normal)
+            button.setTitleColor(available ? .systemBlue : .label, for: .normal)
         }
 
         let firstToneAvailable = isChoosingTone && nextCharacters.contains("_")
-        firstToneButton?.isEnabled = !isChoosingTone || firstToneAvailable
-        firstToneButton?.setTitle(isChoosingTone ? "ˉ" : "空格 / 一聲", for: .normal)
-        firstToneButton?.titleLabel?.font = .systemFont(ofSize: isChoosingTone ? 22 : 17)
+        firstToneButton?.isEnabled = true
+        firstToneButton?.setTitle("空格 / 一聲", for: .normal)
+        firstToneButton?.titleLabel?.font = .systemFont(ofSize: 17)
         firstToneButton?.setTitleColor(
             isChoosingTone ? (firstToneAvailable ? .systemBlue : .secondaryLabel) : .label,
             for: .normal
@@ -339,19 +322,17 @@ final class KeyboardViewController: UIInputViewController {
             && !nextCharacters.allSatisfy { toneCharacters.contains($0) }
 
         for (key, button) in letterButtons {
-            let soundMark = soundMarks[key]
-            let showSoundMark = isChoosingSound && soundMark != nil
             let isAvailable = nextCharacters.contains(key)
-            button.setTitle(showSoundMark ? soundMark : String(key), for: .normal)
+            button.setTitle(String(key), for: .normal)
             button.titleLabel?.numberOfLines = 1
             button.titleLabel?.textAlignment = .center
-            button.titleLabel?.font = .systemFont(ofSize: showSoundMark ? 20 : 17)
+            button.titleLabel?.font = .systemFont(ofSize: 17)
             button.isEnabled = true
             button.setTitleColor(
-                showSoundMark && !isAvailable ? .secondaryLabel : .label,
+                isChoosingSound && isAvailable ? .systemBlue : .label,
                 for: .normal
             )
-            button.backgroundColor = showSoundMark && isAvailable
+            button.backgroundColor = isChoosingSound && isAvailable
                 ? UIColor.systemYellow.withAlphaComponent(0.15)
                 : UIColor.systemBackground
         }
@@ -506,18 +487,17 @@ final class KeyboardViewController: UIInputViewController {
         refresh()
     }
 
-    private func updateReadings() {
-        keyReadings = [:]
+    private func phoneticComposition() -> String {
         let chars = Array(composing)
-        for (index, ch) in chars.enumerated() {
+        return chars.enumerated().map { index, ch in
+            if ch == "_" { return "ˉ" }
             let prefix = String(chars[..<index])
             let next = index + 1 < chars.count ? chars[index + 1] : nil
-            keyReadings[ch] = bopomofoLabel(for: ch, code: prefix, next: next)
-        }
+            return bopomofoLabel(for: ch, code: prefix, next: next)
+        }.joined()
     }
 
     private func refresh() {
-        updateReadings()
         let exactCandidates = composing.isEmpty ? [] : engine.candidates(for: composing)
         let phraseCandidates = exactCandidates.isEmpty
             ? []
@@ -534,7 +514,9 @@ final class KeyboardViewController: UIInputViewController {
             context: textDocumentProxy.documentContextBeforeInput
         )
         statusLabel.text = chineseMode
-            ? "許氏注音  ·  \(composing)  ·  \(candidates.count) 候選"
+            ? composing.isEmpty
+                ? "許氏注音  ·  就緒"
+                : "許氏注音  ·  \(phoneticComposition())  ·  \(composing)  ·  \(candidates.count) 候選"
             : "英文字母  ·  中 / EN 切回許氏"
         rebuildCandidates()
         updateSoundKeyAppearance()

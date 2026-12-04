@@ -6,14 +6,14 @@ An iOS prototype of the Hsu (許氏) Bopomofo keyboard.
 
 It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input:
 
-- **Continuous input** — completed tones delimit syllables; unfinished sound shapes continue composing instead of committing too early.
+- **Safe continuous input** — completed tones delimit syllables. A candidate becomes eligible for automatic continuation only after explicit local confirmations; an immediate backspace revokes that trust until it is confirmed again.
 - **One-syllable phrase suggestions** — completing a first syllable can suggest longer words, such as `自己` or `便宜`.
+- **Findable candidates** — exact same-sound characters come before phrase shortcuts; eight candidates are shown at a time and **More** cycles through additional pages.
 - **Adaptive ranking** — confirmed candidates are learned locally to improve future ordering.
-- **Habit breathing** — a frequently confirmed top candidate can gently pulse as a local confidence cue; it respects Reduce Motion.
-- **Sound-selection stage** — after an initial, sound keys show their Bopomofo symbols (for example, `e` becomes `ㄧ`, `w` becomes `ㄠ`, and `i` becomes `ㄞ`); valid choices are highlighted.
-- **Tone stage** — when only tones remain, the relevant keys show `˙`, `ˊ`, `ˇ`, `ˋ`, and `ˉ`.
+- **Habit breathing** — a safe automatic candidate can gently pulse as a local confidence cue; it respects Reduce Motion.
+- **Instant phonetic feedback** — English QWERTY keycaps stay fixed while the composition line shows Bopomofo, Hsu code, tones, and valid next-key hints.
 
-All candidate lookup and adaptive learning run on device. The current learner stores only local selection counts; it does not upload typed text or require Full Access.
+All candidate lookup and adaptive learning run on device. The learner stores only local selection and immediate-auto-correction counts; it does not upload typed text or require Full Access.
 
 ## Data source / 資料來源
 
@@ -83,14 +83,15 @@ This is an experimental prototype. The Core ML hook has no trained model bundled
 
 ### 功能
 
-- **連續輸入**：聲調會界定音節；未完成的聲形可繼續組碼，不會太早送出第一候選。
+- **安全連打**：聲調會界定音節；候選必須經本機明確確認後才取得自動連打資格。若自動送出後立刻退格，會降級並需要再次確認。
 - **一音組詞**：完成第一個音後，即可顯示以該音開頭的詞組候選，例如「自己」或「便宜」。
+- **找得到候選**：同音單字會先於詞組顯示；每頁八個候選，按「更多」可循環查看後續頁面。
 - **本機學習**：點選候選或以空格確認後，會在手機本機記住選字偏好，改善後續排序。
-- **選字呼吸**：經常確認的第一候選會以輕微呼吸提示本機信心；系統啟用「減少動態效果」時不播放動畫。
+- **選字呼吸**：取得安全自動送字資格的第一候選會以輕微呼吸提示本機信心；系統啟用「減少動態效果」時不播放動畫。
 - **即時注音**：鍵帽固定為英文 QWERTY；上方同步顯示目前鍵碼的注音、原始鍵碼與候選數。
 - **選音與聲調提示**：可接續的英文鍵會反白；聲調 `˙`、`ˊ`、`ˇ`、`ˋ`、`ˉ` 顯示於上方組字列。
 
-候選查詢與學習皆在裝置本機執行；目前只儲存選字統計，不會上傳已輸入的文字，也不需要開啟「完整取用」。
+候選查詢與學習皆在裝置本機執行；只儲存選字與立即修正的統計，不會上傳已輸入的文字，也不需要開啟「完整取用」。
 
 ### 建置與安裝
 

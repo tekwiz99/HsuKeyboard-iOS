@@ -10,6 +10,7 @@ final class HsuLanguageModel {
     private let defaults = UserDefaults.standard
     private let unigramKey = "HsuKeyboard.languageModel.unigram"
     private let bigramKey = "HsuKeyboard.languageModel.bigram"
+    private let autoCommitRejectionKey = "HsuKeyboard.languageModel.autoCommitRejection"
     private let separator = "\u{1F}"
 
     func rank(_ candidates: [String], code: String, context: String?) -> [String] {
@@ -41,6 +42,37 @@ final class HsuLanguageModel {
         defaults.set(bigrams, forKey: bigramKey)
     }
 
+    /// Automatic commits are deliberately more conservative than ranking. A
+    /// candidate must have been explicitly confirmed twice in the same
+    /// preceding-character context (or three times with no available context).
+    /// A quick backspace after an automatic commit raises the requirement by
+    /// one, so the user has to explicitly re-confirm it before it earns back
+    /// continuous typing.
+    func isSafeToAutoCommit(selection: String, context: String?) -> Bool {
+        let unigrams = defaults.dictionary(forKey: unigramKey) as? [String: Int] ?? [:]
+        let bigrams = defaults.dictionary(forKey: bigramKey) as? [String: Int] ?? [:]
+        let rejections = defaults.dictionary(forKey: autoCommitRejectionKey) as? [String: Int] ?? [:]
+        let key = learningKey(selection: selection, context: context)
+        let explicitConfirmations: Int
+        if let previous = context?.last {
+            explicitConfirmations = bigrams["\(previous)\(separator)\(selection)", default: 0]
+        } else {
+            explicitConfirmations = unigrams[selection, default: 0]
+        }
+        let baseline = context?.last == nil ? 3 : 2
+        return explicitConfirmations >= baseline + rejections[key, default: 0]
+    }
+
+    /// Called only when the user deletes an automatically inserted candidate
+    /// before continuing the next Hsu sound shape. Manual selections are never
+    /// penalized.
+    func rejectAutomaticCommit(selection: String, context: String?) {
+        var rejections = defaults.dictionary(forKey: autoCommitRejectionKey) as? [String: Int] ?? [:]
+        let key = learningKey(selection: selection, context: context)
+        rejections[key, default: 0] += 1
+        defaults.set(rejections, forKey: autoCommitRejectionKey)
+    }
+
     /// A local-only confidence measure for subtle UI feedback.  It intentionally
     /// excludes any future Core ML score so the animation reflects learned user
     /// behaviour rather than an opaque model prediction.
@@ -66,5 +98,10 @@ final class HsuLanguageModel {
         // Context matches carry substantially more weight than a global habit.
         let bigramScore = bigrams["\(previous)\(separator)\(candidate)", default: 0]
         return unigramScore + bigramScore * 8
+    }
+
+    private func learningKey(selection: String, context: String?) -> String {
+        guard let previous = context?.last else { return "∅\(separator)\(selection)" }
+        return "\(previous)\(separator)\(selection)"
     }
 }

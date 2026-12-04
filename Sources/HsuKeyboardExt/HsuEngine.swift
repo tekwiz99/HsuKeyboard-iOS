@@ -50,7 +50,7 @@ final class HsuEngine {
     /// Suggest multi-character words whose stored Hsu code begins with a
     /// completed first syllable.  This makes a single sound useful as a
     /// mobile-friendly phrase shortcut.
-    func phraseCandidates(startingWith code: String, limit: Int = 60) -> [String] {
+    func phraseCandidates(startingWith code: String, limit: Int = 240) -> [String] {
         let canonical = canonicalCode(for: code)
         var results: [String] = []
         var seen: Set<String> = []

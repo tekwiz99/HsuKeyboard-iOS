@@ -18,6 +18,10 @@ final class KeyboardViewController: UIInputViewController {
     private var candidates: [String] = []
     private var chineseMode = true
     private var savedComposing = ""
+    private var awaitingCandidateConfirmation = false
+    private var pendingAutomaticCommit: (word: String, context: String?)?
+    private var candidatePage = 0
+    private var candidatePageCode = ""
     private var modeLongPressTriggered = false
     private var backspaceLongPressTriggered = false
 
@@ -224,7 +228,11 @@ final class KeyboardViewController: UIInputViewController {
             candidateStack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        let shown = Array(candidates.prefix(60))
+        let pageSize = 8
+        let pageCount = max(1, Int(ceil(Double(candidates.count) / Double(pageSize))))
+        candidatePage = min(candidatePage, pageCount - 1)
+        let start = candidatePage * pageSize
+        let shown = Array(candidates.dropFirst(start).prefix(pageSize))
         if shown.isEmpty && !composing.isEmpty {
             let label = UILabel()
             label.text = "無候選字  \(composing)"
@@ -237,10 +245,15 @@ final class KeyboardViewController: UIInputViewController {
         for (index, word) in shown.enumerated() {
             let button = makeButton(word, inputKey: "__candidate__\(word)")
             button.setTitleColor(.label, for: .normal)
-            if index == 0 && languageModel.learnedConfidence(for: word, context: context) >= 2 {
+            if start == 0 && index == 0 && languageModel.isSafeToAutoCommit(selection: word, context: context) {
                 applyHabitBreathing(to: button)
             }
             candidateStack.addArrangedSubview(button)
+        }
+        if candidates.count > pageSize {
+            let more = makeButton("更多", inputKey: "__nextCandidates__")
+            more.setTitleColor(.systemBlue, for: .normal)
+            candidateStack.addArrangedSubview(more)
         }
     }
 
@@ -359,17 +372,24 @@ final class KeyboardViewController: UIInputViewController {
         let key = (sender as? KeyboardButton)?.inputKey ?? ""
         if key.hasPrefix("__candidate__") {
             let word = String(key.dropFirst("__candidate__".count))
+            pendingAutomaticCommit = nil
+            awaitingCandidateConfirmation = false
             commit(word, learn: true)
             clearComposing()
             return
         }
         switch key {
+        case "__nextCandidates__":
+            let pageCount = max(1, Int(ceil(Double(candidates.count) / 8.0)))
+            candidatePage = (candidatePage + 1) % pageCount
+            rebuildCandidates()
         case "__mode__":
             if modeLongPressTriggered {
                 modeLongPressTriggered = false
                 return
             }
             if chineseMode {
+                pendingAutomaticCommit = nil
                 // Never lose a completed candidate to an accidental mode tap.
                 if !candidates.isEmpty {
                     commitFirst(learn: true)
@@ -394,19 +414,29 @@ final class KeyboardViewController: UIInputViewController {
             }
             if !composing.isEmpty {
                 composing.removeLast()
+                awaitingCandidateConfirmation = false
                 refresh()
             } else {
+                if let pendingAutomaticCommit {
+                    languageModel.rejectAutomaticCommit(
+                        selection: pendingAutomaticCommit.word,
+                        context: pendingAutomaticCommit.context
+                    )
+                    self.pendingAutomaticCommit = nil
+                }
                 textDocumentProxy.deleteBackward()
             }
         case "__space__":
             handleSpace()
         case "__return__":
+            pendingAutomaticCommit = nil
             clearComposing()
             textDocumentProxy.insertText("\n")
         default:
             if chineseMode {
                 handleChineseKey(key)
             } else {
+                pendingAutomaticCommit = nil
                 textDocumentProxy.insertText(key)
             }
         }
@@ -414,6 +444,12 @@ final class KeyboardViewController: UIInputViewController {
 
     private func handleChineseKey(_ key: String) {
         guard key.count == 1 else { return }
+
+        // After the first key of the next sound shape has been accepted, the
+        // prior automatic commit is no longer an immediate correction target.
+        if !composing.isEmpty {
+            pendingAutomaticCommit = nil
+        }
 
         let extended = composing + key
 
@@ -427,7 +463,11 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         if !candidates.isEmpty {
-            commitFirst()
+            guard automaticallyCommitFirstIfTrusted() else {
+                awaitingCandidateConfirmation = true
+                refresh()
+                return
+            }
             composing = ""
             candidates = []
         }
@@ -453,6 +493,8 @@ final class KeyboardViewController: UIInputViewController {
         // Once candidates are visible, Space confirms the default candidate
         // rather than starting a new phrase code.
         if !candidates.isEmpty {
+            pendingAutomaticCommit = nil
+            awaitingCandidateConfirmation = false
             commitFirst(learn: true)
             clearComposing()
             return
@@ -463,6 +505,7 @@ final class KeyboardViewController: UIInputViewController {
             composing = extended
             refresh()
         } else {
+            pendingAutomaticCommit = nil
             commitFirst()
             textDocumentProxy.insertText(" ")
             clearComposing()
@@ -475,6 +518,18 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private func automaticallyCommitFirstIfTrusted() -> Bool {
+        guard let first = candidates.first else { return true }
+        let context = textDocumentProxy.documentContextBeforeInput
+        guard languageModel.isSafeToAutoCommit(selection: first, context: context) else {
+            return false
+        }
+        commit(first)
+        pendingAutomaticCommit = (first, context)
+        awaitingCandidateConfirmation = false
+        return true
+    }
+
     private func commit(_ word: String, learn: Bool = false) {
         if learn {
             languageModel.learn(selection: word, context: textDocumentProxy.documentContextBeforeInput)
@@ -484,6 +539,9 @@ final class KeyboardViewController: UIInputViewController {
 
     private func clearComposing() {
         composing = ""
+        candidatePage = 0
+        candidatePageCode = ""
+        awaitingCandidateConfirmation = false
         refresh()
     }
 
@@ -498,26 +556,32 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refresh() {
+        if candidatePageCode != composing {
+            candidatePage = 0
+            candidatePageCode = composing
+        }
         let exactCandidates = composing.isEmpty ? [] : engine.candidates(for: composing)
         let phraseCandidates = exactCandidates.isEmpty
             ? []
             : engine.phraseCandidates(startingWith: composing)
-        // Keep the direct first character first, then surface phrase
-        // completions before the remaining same-sound characters.
-        let firstExact = Array(exactCandidates.prefix(1))
+        // Keep every exact same-sound character ahead of phrase shortcuts.
+        // Otherwise a long phrase list can make a common lower-ranked
+        // homophone impossible to discover in the candidate strip.
         let phraseOnly = phraseCandidates.filter { !exactCandidates.contains($0) }
-        let remainingExact = exactCandidates.dropFirst().filter { !phraseOnly.contains($0) }
-        let rawCandidates = firstExact + phraseOnly + remainingExact
+        let rawCandidates = exactCandidates + phraseOnly
         candidates = languageModel.rank(
             rawCandidates,
             code: composing,
             context: textDocumentProxy.documentContextBeforeInput
         )
-        statusLabel.text = chineseMode
+        let baseStatus = chineseMode
             ? composing.isEmpty
                 ? "許氏注音  ·  就緒"
                 : "許氏注音  ·  \(phoneticComposition())  ·  \(composing)  ·  \(candidates.count) 候選"
             : "英文字母  ·  中 / EN 切回許氏"
+        statusLabel.text = awaitingCandidateConfirmation
+            ? "\(baseStatus)  ·  點候選或按空格確認"
+            : baseStatus
         rebuildCandidates()
         updateSoundKeyAppearance()
         updateToneKeyAppearance()

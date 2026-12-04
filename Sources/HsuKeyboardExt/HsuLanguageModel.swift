@@ -7,25 +7,31 @@ import Foundation
 /// leave the device and Full Access is not required.
 final class HsuLanguageModel {
     private let coreMLRanker = HsuCoreMLCandidateRanker()
+    private let neuralReranker = HsuNeuralReranker()
     private let defaults = UserDefaults.standard
     private let unigramKey = "HsuKeyboard.languageModel.unigram"
     private let bigramKey = "HsuKeyboard.languageModel.bigram"
     private let autoCommitRejectionKey = "HsuKeyboard.languageModel.autoCommitRejection"
     private let separator = "\u{1F}"
 
-    func rank(_ candidates: [String], code: String, context: String?) -> [String] {
+    func rank(_ candidates: [String], code: String, context: String?, useNeuralReranker: Bool = false) -> [String] {
         guard candidates.count > 1 else { return candidates }
 
         let unigrams = defaults.dictionary(forKey: unigramKey) as? [String: Int] ?? [:]
         let bigrams = defaults.dictionary(forKey: bigramKey) as? [String: Int] ?? [:]
         let previous = context?.last.map(String.init)
         let coreMLScores = coreMLRanker.scores(candidates: candidates, code: code, context: context)
+        let neuralScores = useNeuralReranker
+            ? neuralReranker.scores(candidates: candidates, context: context)
+            : nil
 
         return candidates.enumerated().sorted { lhs, rhs in
             let left = score(lhs.element, previous: previous, unigrams: unigrams, bigrams: bigrams)
                 + Int((coreMLScores?[lhs.element] ?? 0) * 1_000)
+                + Int((neuralScores?[lhs.element] ?? 0) * 100)
             let right = score(rhs.element, previous: previous, unigrams: unigrams, bigrams: bigrams)
                 + Int((coreMLScores?[rhs.element] ?? 0) * 1_000)
+                + Int((neuralScores?[rhs.element] ?? 0) * 100)
             return left == right ? lhs.offset < rhs.offset : left > right
         }.map(\.element)
     }

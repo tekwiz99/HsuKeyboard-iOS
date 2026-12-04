@@ -20,8 +20,25 @@ let package = Package(
     targets: [
         .target(name: "HsuKeyboard"),
         .target(
+            name: "CChineseIMELM",
+            path: "Sources/CChineseIMELM",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .unsafeFlags([
+                    // xtool evaluates linker flags from xtool/.xtool-tmp,
+                    // while target sources remain at the package root.
+                    "-L../../Sources/CChineseIMELM/lib",
+                    "-lchinese_ime_lm_ffi",
+                ], .when(platforms: [.iOS])),
+            ]
+        ),
+        .target(
             name: "HsuKeyboardExt",
-            resources: [.process("hsu-dict.json")]
+            dependencies: ["CChineseIMELM"],
+            resources: [
+                .process("hsu-dict.json"),
+                .process("Resources/sentence-model.safetensors"),
+            ]
         ),
     ]
 )

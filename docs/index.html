@@ -31,6 +31,8 @@
   .keys button:disabled { color:#b4bac4; background:#e9ebef; box-shadow:none; }
   .keys button.tone { background:#fff2c4; color:#7a5200; font-size:20px; }
   .keys button.next { background:#e3f0ff; border-color:#7aa9d8; font-size:20px; }
+  .keys button small { font-size:9px; color:#64748b; line-height:1; }
+  .keys button.practice { line-height:1.05; }
   .tools { display:grid; grid-template-columns:1fr 1.6fr 1fr 1fr; gap:5px; padding:4px 4px 8px; }
   .tools button { height:38px; border:1px solid #aeb5c0; background:#d8dce3; border-radius:6px; cursor:pointer; font-size:12px; }
   .tools button.tone { background:#fff2c4; color:#7a5200; font-size:18px; }
@@ -84,6 +86,7 @@
         <button onclick="demoKeyi()">▶ kgfef 的 e=ㄧ</button>
         <button onclick="demoYichang()">▶ e_vkf 的 v=ㄔ</button>
         <button onclick="demoDe()">▶ dgs 的 g=ㄜ</button>
+        <button class="ghost" id="practicebtn" onclick="togglePractice()">練習模式：關</button>
         <button class="ghost" onclick="reset()">清空</button>
       </div>
     </div>
@@ -114,7 +117,7 @@
           <tr><td>地球鍵整合</td><td>長按「中 / EN」呼叫 <code>advanceToNextInputMode()</code>，不另外佔一顆鍵</td><td>能切換鍵盤，工具列不浪費空間</td></tr>
           <tr><td>切換不丟字</td><td>中/EN 切換前先確認候選；未完成的鍵碼保留，切回時還原</td><td>誤按模式鍵不會浪費整段輸入</td></tr>
           <tr><td>長按 backspace</td><td>長按 0.5 秒清空整段 composing</td><td>不用一直按著退格</td></tr>
-          <tr><td>鍵面注音</td><td>highlight 的鍵改顯示主要注音（如 j→ㄐ、m→ㄇ），其他鍵維持字母</td><td>打字時順便看到許氏對應</td></tr>
+          <tr><td>練習模式</td><td>雙擊狀態列開關；開時字母不變，注音是小字副標，不取代鍵面</td><td>初學可學、熟練不干擾</td></tr>
         </table>
         <p class="note">已依鍵碼上下文判斷異讀：例如 <code>jjlewd</code>（治療）走到 <code>jjl</code> 時，下一個 <code>e</code> 顯示 <code>ㄧ</code> 而不是 <code>ㄝ</code>；<code>a</code> 在聲母位置是 <code>ㄘ</code>、韻母位置是 <code>ㄟ</code>；<code>m</code> 是 <code>ㄇ/ㄢ</code>。<code>kgfef</code>（可以）在聲調 <code>f</code> 後重置，下一個 <code>e</code> 也是新音節的 <code>ㄧ</code>；而 <code>eef</code>（也）、<code>uej</code>（月）的第二個 <code>e</code> 才是 <code>ㄝ</code>。<code>c/v</code> 會查詞庫往後看：<code>e_vkf</code>（一場）的 <code>v</code> 後面只接 <code>k</code>，所以是 <code>ㄔ</code> 不是 <code>ㄑ</code>；<code>j</code> 的 <code>ㄓ/ㄐ</code> 差異仍取主要讀音，聲調階段顯示精確的 <code>˙ˊˇˋˉ</code>。</p>
       </div>
@@ -214,7 +217,7 @@ function phraseCandidates(code,limit=60){
     for(const w of list) if(w.length>1&&!seen.has(w)){ out.push(w);seen.add(w); if(out.length===limit)return out; }
   return out;
 }
-let composing='',candidates=[],text='',chineseMode=true,unigram={},bigram={},lastStep='',keyReadings={};
+let composing='',candidates=[],text='',chineseMode=true,unigram={},bigram={},lastStep='',keyReadings={},practiceMode=false;
 const el=id=>document.getElementById(id);
 function rank(list){
   if(list.length<2) return list;
@@ -262,8 +265,14 @@ function renderKeys(next=[],isTone=false){
       if(isTone&&toneMap[ch]){ b.textContent=toneMap[ch]; b.className='tone'; b.disabled=!next.includes(ch); }
       else {
         const on=chineseMode&&composing&&next.includes(ch);
-        b.textContent=on?bopoLabel(ch,composing):(chineseMode&&keyReadings[ch]?keyReadings[ch]:ch);
-        if(on) b.className='next';
+        const reading=on?bopoLabel(ch,composing):keyReadings[ch];
+        if(practiceMode&&chineseMode&&reading&&reading!==ch){
+          b.className='practice'+(on?' next':'');
+          b.innerHTML=ch+'<br><small>'+reading+'</small>';
+        } else {
+          b.textContent=ch;
+          if(on) b.className='next';
+        }
       }
       b.onclick=()=>chineseMode?handleChineseKey(ch):insert(ch);
       d.appendChild(b);
@@ -370,10 +379,19 @@ async function demoSpace(){
   el('caption').textContent='cd 的候選：時、十、實…'; await wait(900);
   handleSpace();
 }
+function togglePractice(){
+  practiceMode=!practiceMode;
+  el('practicebtn').textContent=practiceMode?'練習模式：開':'練習模式：關';
+  el('caption').textContent=practiceMode
+    ? '練習模式：字母保持不變，注音變成小字副標；適合初學，熟練後可關掉。'
+    : '練習模式已關：鍵面回到純英文字母。';
+  refresh();
+}
 function reset(){ lastStep=''; composing=''; candidates=[]; text=''; chineseMode=true; savedComposing=''; bpLong=false; modeLong=false; bpUp(); modeUp(); unigram={}; bigram={}; el('learned').textContent='目前學習次數：0'; el('caption').textContent='已清空。'; refresh(); }
 refresh();
 const q=new URLSearchParams(location.search).get('demo');
 if(q==='phrase')demoPhrase(); if(q==='tone')demoTone(); if(q==='space')demoSpace(); if(q==='jjlewd')demoJiliao(); if(q==='keyi')demoKeyi(); if(q==='yichang')demoYichang(); if(q==='de')demoDe();
+if(new URLSearchParams(location.search).has('practice')) togglePractice();
 </script>
 </body>
 </html>

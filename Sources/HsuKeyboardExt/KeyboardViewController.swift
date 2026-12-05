@@ -18,6 +18,7 @@ final class KeyboardViewController: UIInputViewController {
     private var candidates: [String] = []
     private var chineseMode = true
     private var toneFreeMode = UserDefaults.standard.bool(forKey: "HsuKeyboard.toneFreeMode")
+    private var practiceMode = UserDefaults.standard.bool(forKey: "HsuKeyboard.practiceMode")
     private var savedComposing = ""
     private var awaitingCandidateConfirmation = false
     private var characterCandidates: [String] = []
@@ -29,12 +30,14 @@ final class KeyboardViewController: UIInputViewController {
     private var backspaceLongPressTriggered = false
 
     private let statusLabel = UILabel()
+    private let firstCandidateRow = UIStackView()
     private let characterCandidateScrollView = UIScrollView()
     private let characterCandidateStack = UIStackView()
     private let phraseCandidateScrollView = UIScrollView()
     private let phraseCandidateStack = UIStackView()
     private let rowsStack = UIStackView()
     private var letterButtons: [Character: KeyboardButton] = [:]
+    private var modeButton: KeyboardButton?
     private var firstToneButton: KeyboardButton?
     private var toneFreeButton: KeyboardButton?
 
@@ -143,6 +146,9 @@ final class KeyboardViewController: UIInputViewController {
         // optional 免調 index on this same, single-threaded controller.
         DispatchQueue.main.async { [weak self] in
             self?.engine.prepareToneFreeIndex()
+            if self?.toneFreeMode == true {
+                self?.engine.prepareToneFreePhraseLanguageModel()
+            }
         }
     }
 
@@ -163,15 +169,28 @@ final class KeyboardViewController: UIInputViewController {
             root.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6),
         ])
 
-        statusLabel.textAlignment = .left
-        statusLabel.font = .systemFont(ofSize: 13)
+        statusLabel.textAlignment = .right
+        statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabel
-        statusLabel.heightAnchor.constraint(equalToConstant: 20).isActive = true
-        root.addArrangedSubview(statusLabel)
+        statusLabel.adjustsFontSizeToFitWidth = true
+        statusLabel.minimumScaleFactor = 0.75
+        statusLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        statusLabel.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        // Double-tap the status line to toggle practice labels without
+        // spending a toolbar slot.
+        statusLabel.isUserInteractionEnabled = true
+        let practiceTap = UITapGestureRecognizer(target: self, action: #selector(togglePracticeMode))
+        practiceTap.numberOfTapsRequired = 2
+        statusLabel.addGestureRecognizer(practiceTap)
 
         configureCandidateRow(characterCandidateScrollView, stack: characterCandidateStack)
         configureCandidateRow(phraseCandidateScrollView, stack: phraseCandidateStack)
-        root.addArrangedSubview(characterCandidateScrollView)
+        firstCandidateRow.axis = .horizontal
+        firstCandidateRow.spacing = 6
+        firstCandidateRow.alignment = .center
+        firstCandidateRow.addArrangedSubview(characterCandidateScrollView)
+        firstCandidateRow.addArrangedSubview(statusLabel)
+        root.addArrangedSubview(firstCandidateRow)
         root.addArrangedSubview(phraseCandidateScrollView)
 
         rowsStack.axis = .vertical
@@ -194,7 +213,8 @@ final class KeyboardViewController: UIInputViewController {
         toolbar.axis = .horizontal
         toolbar.spacing = 4
         toolbar.distribution = .fillEqually
-        let mode = makeButton("中 / EN", inputKey: "__mode__")
+        let mode = makeButton("中", inputKey: "__mode__")
+        modeButton = mode
         // Short press switches Chinese/English; long press reaches the globe
         // key without spending a toolbar slot.
         mode.addGestureRecognizer(UILongPressGestureRecognizer(
@@ -258,30 +278,20 @@ final class KeyboardViewController: UIInputViewController {
         return button
     }
 
-    private func makeCandidateSectionLabel(_ title: String) -> UILabel {
-        let label = UILabel()
-        label.text = title
-        label.textAlignment = .center
-        label.textColor = .secondaryLabel
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-        label.widthAnchor.constraint(equalToConstant: 20).isActive = true
-        return label
-    }
-
     private func rebuildCandidates() {
         rebuildCandidateRow(
             stack: characterCandidateStack,
-            title: "字",
             words: characterCandidates,
             page: &characterCandidatePage,
+            pageSize: 6,
             nextKey: "__nextCharacters__",
-            emptyText: composing.isEmpty || !phraseCandidates.isEmpty ? nil : "無候選字  \(composing)"
+            emptyText: composing.isEmpty || !phraseCandidates.isEmpty ? nil : "無候選  \(composing)"
         )
         rebuildCandidateRow(
             stack: phraseCandidateStack,
-            title: "詞",
             words: phraseCandidates,
             page: &phraseCandidatePage,
+            pageSize: 4,
             nextKey: "__nextPhrases__",
             emptyText: nil
         )
@@ -289,9 +299,9 @@ final class KeyboardViewController: UIInputViewController {
 
     private func rebuildCandidateRow(
         stack: UIStackView,
-        title: String,
         words: [String],
         page: inout Int,
+        pageSize: Int,
         nextKey: String,
         emptyText: String?
     ) {
@@ -299,8 +309,6 @@ final class KeyboardViewController: UIInputViewController {
             stack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        stack.addArrangedSubview(makeCandidateSectionLabel(title))
-        let pageSize = title == "字" ? 6 : 4
         let pageCount = max(1, Int(ceil(Double(words.count) / Double(pageSize))))
         page = min(page, pageCount - 1)
         let start = page * pageSize
@@ -358,17 +366,47 @@ final class KeyboardViewController: UIInputViewController {
         // current code.  Mobile users then see whether to keep typing before
         // committing a candidate instead of guessing from the status label.
         let canContinue = !composing.isEmpty && !isChoosingTone
+        let chars = Array(composing)
         for (key, button) in letterButtons {
-            // Tone keys receive their styling above. Every key keeps its
-            // English legend; the colour is only a next-key hint.
+            // Tone keys receive their styling above. English stays the primary
+            // legend; practice mode adds the Bopomofo as a small subtitle.
             if isChoosingTone && toneMarks.keys.contains(key) { continue }
             let available = canContinue && nextCharacters.contains(key)
-            button.setTitle(String(key), for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: 17)
+            var usedReading: String?
+            for (index, ch) in chars.enumerated() where ch == key {
+                let prefix = String(chars[..<index])
+                let next = index + 1 < chars.count ? chars[index + 1] : nil
+                usedReading = bopomofoLabel(for: ch, code: prefix, next: next)
+            }
+            let reading = available ? bopomofoLabel(for: key, code: composing) : usedReading
+            let color: UIColor = available ? .systemBlue : (usedReading != nil ? .secondaryLabel : .label)
             button.backgroundColor = available
                 ? UIColor.systemBlue.withAlphaComponent(0.16)
                 : UIColor.systemBackground
-            button.setTitleColor(available ? .systemBlue : .label, for: .normal)
+            if practiceMode, let reading, reading != String(key) {
+                let title = NSMutableAttributedString(
+                    string: String(key),
+                    attributes: [.font: UIFont.systemFont(ofSize: 16), .foregroundColor: color]
+                )
+                title.append(NSAttributedString(
+                    string: "\n\(reading)",
+                    attributes: [
+                        .font: UIFont.systemFont(ofSize: 10),
+                        .foregroundColor: color.withAlphaComponent(0.75),
+                    ]
+                ))
+                button.setTitle(nil, for: .normal)
+                button.setAttributedTitle(title, for: .normal)
+                button.titleLabel?.numberOfLines = 2
+                button.titleLabel?.textAlignment = .center
+            } else {
+                button.setAttributedTitle(nil, for: .normal)
+                button.setTitle(String(key), for: .normal)
+                button.titleLabel?.font = .systemFont(ofSize: 17)
+                button.titleLabel?.numberOfLines = 1
+                button.titleLabel?.textAlignment = .center
+                button.setTitleColor(color, for: .normal)
+            }
         }
 
         let firstToneAvailable = isChoosingTone && nextCharacters.contains("_")
@@ -407,6 +445,27 @@ final class KeyboardViewController: UIInputViewController {
                 ? UIColor.systemYellow.withAlphaComponent(0.15)
                 : UIColor.systemBackground
         }
+    }
+
+    private func updateModeAppearance() {
+        guard let modeButton else { return }
+        if chineseMode {
+            modeButton.setTitle("中", for: .normal)
+            modeButton.setTitleColor(.systemBlue, for: .normal)
+            modeButton.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.18)
+            modeButton.accessibilityLabel = "目前是許氏中文；點一下切換英文"
+        } else {
+            modeButton.setTitle("EN", for: .normal)
+            modeButton.setTitleColor(.systemOrange, for: .normal)
+            modeButton.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.20)
+            modeButton.accessibilityLabel = "目前是英文；點一下切換許氏中文"
+        }
+    }
+
+    @objc private func togglePracticeMode() {
+        practiceMode.toggle()
+        UserDefaults.standard.set(practiceMode, forKey: "HsuKeyboard.practiceMode")
+        refresh()
     }
 
     @objc private func modeLongPressed(_ recognizer: UILongPressGestureRecognizer) {
@@ -448,6 +507,11 @@ final class KeyboardViewController: UIInputViewController {
             toneFreeMode.toggle()
             UserDefaults.standard.set(toneFreeMode, forKey: "HsuKeyboard.toneFreeMode")
             clearComposing()
+            if toneFreeMode {
+                DispatchQueue.main.async { [weak self] in
+                    self?.engine.prepareToneFreePhraseLanguageModel()
+                }
+            }
         case "__mode__":
             if modeLongPressTriggered {
                 modeLongPressTriggered = false
@@ -647,22 +711,18 @@ final class KeyboardViewController: UIInputViewController {
         // prediction. Start word prediction after the second key, while
         // keeping same-sound character lookup immediate.
         let shouldPredictPhrases = composing.count >= 2
+        let mobilePhraseCandidates = toneFreeMode && shouldPredictPhrases
+            ? engine.mobileToneFreePhraseCandidates(startingWith: composing)
+            : []
+        let pretrainedPhraseCandidates = toneFreeMode && shouldPredictPhrases
+            ? engine.pretrainedToneFreePhraseCandidates(for: composing)
+            : []
         let dictionaryPhraseCandidates = exactCandidates.isEmpty || !shouldPredictPhrases
             ? []
-            : toneFreeMode
-                ? engine.toneFreePhraseCandidates(startingWith: composing)
-                : engine.phraseCandidates(startingWith: composing)
-        // A full phrase need not already exist in the static table.  In
-        // tone-free mode, combine valid sound-shape segmentations as a small
-        // fallback lattice, so `ewli` can still offer 要來.  These remain
-        // candidates only; the keyboard never commits a model guess blindly.
-        let composedCandidates = toneFreeMode && shouldPredictPhrases
-            ? engine.toneFreeComposedCandidates(for: composing)
-            : []
-        // Keep every exact same-sound character ahead of phrase shortcuts.
-        // Otherwise a long phrase list can make a common lower-ranked
-        // homophone impossible to discover in the candidate strip.
-        let phraseOnly = (dictionaryPhraseCandidates + composedCandidates).reduce(into: [String]()) { results, candidate in
+            : engine.meaningfulPhraseCandidates(startingWith: exactCandidates)
+        // Keep exact candidates separate from meaningful, dictionary-backed
+        // phrase suggestions. Do not synthesize arbitrary character chains.
+        let phraseOnly = (pretrainedPhraseCandidates + mobilePhraseCandidates + dictionaryPhraseCandidates).reduce(into: [String]()) { results, candidate in
             guard !exactCandidates.contains(candidate), !results.contains(candidate) else { return }
             results.append(candidate)
         }
@@ -680,17 +740,23 @@ final class KeyboardViewController: UIInputViewController {
         // Space confirms the first character candidate when available. A
         // phrase is never inserted merely because it ranked highly.
         candidates = characterCandidates + phraseCandidates
+        // Do not reserve empty candidate rows. At rest the keyboard starts
+        // directly with its compact status/keys; rows appear only while a
+        // code has real choices to show.
+        characterCandidateScrollView.isHidden = characterCandidates.isEmpty
+        phraseCandidateScrollView.isHidden = phraseCandidates.isEmpty
         toneFreeButton?.setTitle(toneFreeMode ? "免調 ✓" : "免調", for: .normal)
         let baseStatus = chineseMode
             ? composing.isEmpty
                 ? toneFreeMode ? "許氏免調  ·  就緒" : "許氏注音  ·  就緒"
                 : toneFreeMode
-                    ? "許氏免調  ·  \(composing)  ·  字 \(characterCandidates.count) / 詞 \(phraseCandidates.count)"
-                    : "許氏注音  ·  \(phoneticComposition())  ·  \(composing)  ·  字 \(characterCandidates.count) / 詞 \(phraseCandidates.count)"
+                    ? "許氏免調  ·  \(composing)  ·  \(candidates.count) 候選"
+                    : "許氏注音  ·  \(phoneticComposition())  ·  \(composing)  ·  \(candidates.count) 候選"
             : "英文字母  ·  中 / EN 切回許氏"
         statusLabel.text = awaitingCandidateConfirmation
             ? "\(baseStatus)  ·  點候選或按空格確認"
             : baseStatus
+        if practiceMode { statusLabel.text = (statusLabel.text ?? "") + "  ·  練習" }
         rebuildCandidates()
         let nextCharacters: Set<Character>
         if chineseMode {
@@ -702,5 +768,6 @@ final class KeyboardViewController: UIInputViewController {
         }
         updateSoundKeyAppearance(nextCharacters: nextCharacters)
         updateToneKeyAppearance(nextCharacters: nextCharacters)
+        updateModeAppearance()
     }
 }

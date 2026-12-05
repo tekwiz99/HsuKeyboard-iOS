@@ -15,6 +15,16 @@ It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input
 
 All candidate lookup and adaptive learning run on device. The learner stores only local candidate selections; it does not upload typed text or require Full Access.
 
+## Pretrained phrase ranking / 預訓練詞組排序
+
+Tone-free mode includes a compact, local phrase-ranking table generated from
+McBopomofo's MIT-licensed phrase occurrences and Bopomofo mappings. It ranks
+real Traditional-Chinese phrases for a complete or mixed-tone Hsu stream; it
+does not generate text or commit a choice automatically. Personal selections
+continue to take precedence for the same Hsu code.
+
+免調模式內建由 McBopomofo 的 MIT 授權詞組出現次數與注音對照產生的小型本機詞組排序表。它能為完整或混用聲調的許氏鍵碼排序真實正體詞組，不會自由生成文字，也不會自動送出候選；相同鍵碼下，使用者的手動選字習慣仍優先。
+
 ## Data source / 資料來源
 
 `Sources/HsuKeyboardExt/hsu-dict.json` is generated from the Hsu (許氏) key-code tables derived from [libchewing](https://github.com/chewing/libchewing) and [libchewing-data](https://github.com/chewing/libchewing-data) (`dict/chewing/word.csv` and `tsi.csv`). libchewing is licensed under **LGPL-2.1-or-later**; see its `COPYING`. Only the generated data is bundled here (including the small subset embedded in the demo); no libchewing source code is included.
@@ -69,14 +79,18 @@ After installation, enable **許氏鍵盤** in **Settings → General → Keyboa
 - `Sources/HsuKeyboardExt/KeyboardViewController.swift` — keyboard UI and composition flow.
 - `Sources/HsuKeyboardExt/HsuEngine.swift` — Hsu code lookup and phrase completion.
 - `Sources/HsuKeyboardExt/HsuLanguageModel.swift` — local adaptive n-gram ranking.
+- `Sources/HsuKeyboardExt/HsuPhraseLanguageModel.swift` — local pretrained phrase scorer for tone-free Hsu.
+- `Sources/HsuKeyboardExt/Resources/hsu-phrase-lm.json` — generated Traditional-Chinese phrase ranking table.
 - `Sources/HsuKeyboardExt/hsu-dict.json` — candidate dictionary.
 - `Sources/HsuKeyboardExt/HsuReadings.swift` — compact character-to-initial table for ambiguous J/V/C labels.
 - `demos/hsu-ios-flow-demo.html` — interactive browser demo of the iOS input flow.
 - `docs/` — screenshots embedded in this README.
+- `Tools/build_hsu_phrase_language_model.swift` — reproducibly converts McBopomofo data into the compact phrase resource.
+- `ThirdPartyNotices/McBopomofo-MIT.txt` — source-data license notice.
 
 ## Status
 
-This is an experimental prototype. Both standard and tone-free Hsu use dictionary candidates plus local selection learning; no neural model runs in the keyboard.
+This is an experimental prototype. Standard Hsu uses dictionary candidates plus local selection learning. Tone-free Hsu additionally ranks real phrases with a compact local statistical phrase model; no neural model runs in the keyboard.
 
 ## 中文說明
 
@@ -86,6 +100,7 @@ This is an experimental prototype. Both standard and tone-free Hsu use dictionar
 - **一音組詞**：完成第一個音後，即可顯示以該音開頭的詞組候選，例如「自己」或「便宜」。
 - **找得到候選**：同音單字與詞組預測分成兩列；每列可獨立按「更多」翻頁。
 - **本機學習**：點選候選或以空格確認後，會在手機本機記住選字偏好，改善後續排序。
+- **預訓練詞組排序**：免調模式使用內建正體詞組頻率，讓完整或混用聲調的連打優先顯示自然詞組；只重排真實候選，絕不自動送字。
 - **免調連打**：按「免調」可省略 `s d f j` 與空格聲調；鍵盤會切分有效的許氏聲形（例如 `ewli` 可出現「要來」），仍可補聲調縮小候選。
 - **即時注音**：鍵帽固定為英文 QWERTY；上方同步顯示目前鍵碼的注音、原始鍵碼與候選數。
 - **選音與聲調提示**：可接續的英文鍵會反白；聲調 `˙`、`ˊ`、`ˇ`、`ˋ`、`ˉ` 顯示於上方組字列。
@@ -104,4 +119,4 @@ xtool dev run --usb
 
 ### 目前狀態
 
-這是實驗性原型。標準與免調許氏皆以詞典順序加上本機選字學習排序；鍵盤不執行神經網路模型。
+這是實驗性原型。標準許氏以詞典順序與本機選字學習排序；免調另加本機統計詞組排序。鍵盤不執行神經網路模型。

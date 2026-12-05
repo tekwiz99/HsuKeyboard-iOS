@@ -2,10 +2,12 @@ import Foundation
 
 /// 許氏鍵盤 code -> candidates lookup, generated from libchewing data.
 final class HsuEngine {
+    private let phraseLanguageModel = HsuPhraseLanguageModel()
     private var table: [String: [String]] = [:]
     private var prefixes: Set<String> = []
     private var followingCharacters: [String: Set<Character>] = [:]
     private var phraseEntries: [(code: String, candidates: [String])] = []
+    private var phraseCandidatesByPrefix: [String: [String]] = [:]
     private var toneFreeTable: [String: [String]] = [:]
     private var toneFreePrefixes: Set<String> = []
     private var toneFreeFollowingCharacters: [String: Set<Character>] = [:]
@@ -16,6 +18,18 @@ final class HsuEngine {
     private var toneFreeSyllableSurfacePrefixes: Set<String> = []
     private var toneFreeCandidateOccurrences: [String: [String: Int]] = [:]
     private var hasBuiltToneFreeIndex = false
+    /// Small, explicit additions for phrases that are useful on a Taiwanese
+    /// phone but absent from the source dictionary. They are suggestions only
+    /// and never replace a precise Hsu lookup.
+    private let mobilePhraseAdditions: [String: [String]] = [
+        "台灣": ["台灣大道"],
+        "臺灣": ["臺灣大道"],
+    ]
+    /// Supplemental phrases indexed by the mobile no-tone surface. This lets
+    /// a user type a complete stream without first committing its prefix.
+    private let mobileToneFreePhraseAdditions: [String: [String]] = [
+        "tidxmdydw": ["台灣大道"],
+    ]
 
     init() {
         guard let url = Bundle.module.url(forResource: "hsu-dict", withExtension: "json"),
@@ -32,6 +46,15 @@ final class HsuEngine {
             $0.code.count == $1.code.count
                 ? $0.code < $1.code
                 : $0.code.count < $1.code.count
+        }
+        for entry in phraseEntries {
+            for candidate in entry.candidates where candidate.count > 1 {
+                let characters = Array(candidate)
+                for end in 1..<characters.count {
+                    let prefix = String(characters[..<end])
+                    phraseCandidatesByPrefix[prefix, default: []].append(candidate)
+                }
+            }
         }
         for code in table.keys {
             var prefix = ""
@@ -142,6 +165,10 @@ final class HsuEngine {
     /// rather than making the first 免調 keystroke pay the whole cost.
     func prepareToneFreeIndex() {
         buildToneFreeIndexIfNeeded()
+    }
+
+    func prepareToneFreePhraseLanguageModel() {
+        phraseLanguageModel.prepare()
     }
 
     func candidates(for code: String) -> [String] {
@@ -265,6 +292,51 @@ final class HsuEngine {
             }
         }
         return results
+    }
+
+    /// Returns real phrases that begin with the text already recognised from
+    /// the current Hsu code. Longer anchors take priority, so a recognised
+    /// 「台灣」 yields Taiwan phrases rather than unrelated 台/灣 homophones.
+    func meaningfulPhraseCandidates(startingWith candidates: [String], limit: Int = 80) -> [String] {
+        let anchors = candidates
+            .filter { !$0.isEmpty }
+            .sorted {
+                $0.count == $1.count ? $0 < $1 : $0.count > $1.count
+            }
+        var results: [String] = []
+        var seen: Set<String> = []
+        for anchor in anchors {
+            for phrase in mobilePhraseAdditions[anchor] ?? [] where seen.insert(phrase).inserted {
+                results.append(phrase)
+                if results.count == limit { return results }
+            }
+            for phrase in phraseCandidatesByPrefix[anchor] ?? [] where seen.insert(phrase).inserted {
+                results.append(phrase)
+                if results.count == limit { return results }
+            }
+        }
+        return results
+    }
+
+    /// Curated mobile phrases matching a complete or still-growing 免調 code.
+    /// Unlike character-composition fallback, these are explicit words with
+    /// an assigned Hsu mobile surface and therefore cannot become gibberish.
+    func mobileToneFreePhraseCandidates(startingWith code: String, limit: Int = 40) -> [String] {
+        var results: [String] = []
+        var seen: Set<String> = []
+        for surface in toneFreeSurfaces(for: code) {
+            for (phraseCode, phrases) in mobileToneFreePhraseAdditions where phraseCode.hasPrefix(surface) {
+                for phrase in phrases where seen.insert(phrase).inserted {
+                    results.append(phrase)
+                    if results.count == limit { return results }
+                }
+            }
+        }
+        return results
+    }
+
+    func pretrainedToneFreePhraseCandidates(for code: String, limit: Int = 30) -> [String] {
+        phraseLanguageModel.candidates(for: code, limit: limit)
     }
 
     /// The generated source table contains the ㄇㄜ series under `my`, while

@@ -23,6 +23,7 @@ let package = Package(
             name: "HsuKeyboardExt",
             resources: [
                 .process("hsu-dict.json"),
+                .process("Resources/hsu-phrase-lm.json"),
             ]
         ),
     ]

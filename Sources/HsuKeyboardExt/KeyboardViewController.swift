@@ -20,15 +20,19 @@ final class KeyboardViewController: UIInputViewController {
     private var toneFreeMode = UserDefaults.standard.bool(forKey: "HsuKeyboard.toneFreeMode")
     private var savedComposing = ""
     private var awaitingCandidateConfirmation = false
-    private var pendingAutomaticCommit: (word: String, context: String?)?
-    private var candidatePage = 0
+    private var characterCandidates: [String] = []
+    private var phraseCandidates: [String] = []
+    private var characterCandidatePage = 0
+    private var phraseCandidatePage = 0
     private var candidatePageCode = ""
     private var modeLongPressTriggered = false
     private var backspaceLongPressTriggered = false
 
     private let statusLabel = UILabel()
-    private let candidateScrollView = UIScrollView()
-    private let candidateStack = UIStackView()
+    private let characterCandidateScrollView = UIScrollView()
+    private let characterCandidateStack = UIStackView()
+    private let phraseCandidateScrollView = UIScrollView()
+    private let phraseCandidateStack = UIStackView()
     private let rowsStack = UIStackView()
     private var letterButtons: [Character: KeyboardButton] = [:]
     private var firstToneButton: KeyboardButton?
@@ -134,6 +138,12 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidLoad()
         buildUI()
         refresh()
+        // The first key must remain a lookup, not an index-building pause.
+        // Deferring lets UIKit present the keyboard before preparing the
+        // optional 免調 index on this same, single-threaded controller.
+        DispatchQueue.main.async { [weak self] in
+            self?.engine.prepareToneFreeIndex()
+        }
     }
 
     // MARK: - UI
@@ -159,20 +169,10 @@ final class KeyboardViewController: UIInputViewController {
         statusLabel.heightAnchor.constraint(equalToConstant: 20).isActive = true
         root.addArrangedSubview(statusLabel)
 
-        candidateScrollView.showsHorizontalScrollIndicator = false
-        candidateScrollView.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        candidateScrollView.addSubview(candidateStack)
-        candidateStack.axis = .horizontal
-        candidateStack.spacing = 4
-        candidateStack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            candidateStack.leadingAnchor.constraint(equalTo: candidateScrollView.leadingAnchor),
-            candidateStack.trailingAnchor.constraint(equalTo: candidateScrollView.trailingAnchor),
-            candidateStack.topAnchor.constraint(equalTo: candidateScrollView.topAnchor),
-            candidateStack.bottomAnchor.constraint(equalTo: candidateScrollView.bottomAnchor),
-            candidateStack.heightAnchor.constraint(equalTo: candidateScrollView.heightAnchor),
-        ])
-        root.addArrangedSubview(candidateScrollView)
+        configureCandidateRow(characterCandidateScrollView, stack: characterCandidateStack)
+        configureCandidateRow(phraseCandidateScrollView, stack: phraseCandidateStack)
+        root.addArrangedSubview(characterCandidateScrollView)
+        root.addArrangedSubview(phraseCandidateScrollView)
 
         rowsStack.axis = .vertical
         rowsStack.spacing = 6
@@ -228,57 +228,108 @@ final class KeyboardViewController: UIInputViewController {
         return button
     }
 
+    private func configureCandidateRow(_ scrollView: UIScrollView, stack: UIStackView) {
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        scrollView.addSubview(stack)
+        stack.axis = .horizontal
+        stack.alignment = .fill
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
+            stack.heightAnchor.constraint(equalTo: scrollView.heightAnchor),
+        ])
+    }
+
+    private func makeCandidateButton(_ title: String, inputKey: String) -> KeyboardButton {
+        let button = KeyboardButton(type: .system)
+        button.inputKey = inputKey
+        button.setTitle(title, for: .normal)
+        button.setTitleColor(.label, for: .normal)
+        button.titleLabel?.font = .systemFont(ofSize: 17)
+        button.backgroundColor = UIColor.systemBackground
+        button.layer.cornerRadius = 6
+        button.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
+        return button
+    }
+
+    private func makeCandidateSectionLabel(_ title: String) -> UILabel {
+        let label = UILabel()
+        label.text = title
+        label.textAlignment = .center
+        label.textColor = .secondaryLabel
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        label.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        return label
+    }
+
     private func rebuildCandidates() {
-        for view in candidateStack.arrangedSubviews {
-            candidateStack.removeArrangedSubview(view)
+        rebuildCandidateRow(
+            stack: characterCandidateStack,
+            title: "字",
+            words: characterCandidates,
+            page: &characterCandidatePage,
+            nextKey: "__nextCharacters__",
+            emptyText: composing.isEmpty || !phraseCandidates.isEmpty ? nil : "無候選字  \(composing)"
+        )
+        rebuildCandidateRow(
+            stack: phraseCandidateStack,
+            title: "詞",
+            words: phraseCandidates,
+            page: &phraseCandidatePage,
+            nextKey: "__nextPhrases__",
+            emptyText: nil
+        )
+    }
+
+    private func rebuildCandidateRow(
+        stack: UIStackView,
+        title: String,
+        words: [String],
+        page: inout Int,
+        nextKey: String,
+        emptyText: String?
+    ) {
+        for view in stack.arrangedSubviews {
+            stack.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        let pageSize = 8
-        let pageCount = max(1, Int(ceil(Double(candidates.count) / Double(pageSize))))
-        candidatePage = min(candidatePage, pageCount - 1)
-        let start = candidatePage * pageSize
-        let shown = Array(candidates.dropFirst(start).prefix(pageSize))
-        if shown.isEmpty && !composing.isEmpty {
+        stack.addArrangedSubview(makeCandidateSectionLabel(title))
+        let pageSize = title == "字" ? 6 : 4
+        let pageCount = max(1, Int(ceil(Double(words.count) / Double(pageSize))))
+        page = min(page, pageCount - 1)
+        let start = page * pageSize
+        let shown = Array(words.dropFirst(start).prefix(pageSize))
+        if shown.isEmpty, let emptyText {
             let label = UILabel()
-            label.text = "無候選字  \(composing)"
+            label.text = emptyText
             label.textColor = .secondaryLabel
             label.font = .systemFont(ofSize: 14)
-            candidateStack.addArrangedSubview(label)
+            stack.addArrangedSubview(label)
             return
         }
-        let context = textDocumentProxy.documentContextBeforeInput
-        for (index, word) in shown.enumerated() {
-            let button = makeButton(word, inputKey: "__candidate__\(word)")
-            button.setTitleColor(.label, for: .normal)
-            if start == 0 && index == 0 && languageModel.isSafeToAutoCommit(selection: word, context: context) {
-                applyHabitBreathing(to: button)
+        for word in shown {
+            let button = makeCandidateButton(word, inputKey: "__candidate__\(word)")
+            if languageModel.isPreferred(selection: word, code: composing) {
+                button.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.14)
+                button.setTitleColor(.systemBlue, for: .normal)
+                button.accessibilityValue = "常用候選"
             }
-            candidateStack.addArrangedSubview(button)
+            stack.addArrangedSubview(button)
         }
-        if candidates.count > pageSize {
-            let more = makeButton("更多", inputKey: "__nextCandidates__")
+        if words.count > pageSize {
+            let more = makeCandidateButton("更多", inputKey: nextKey)
             more.setTitleColor(.systemBlue, for: .normal)
-            candidateStack.addArrangedSubview(more)
+            stack.addArrangedSubview(more)
         }
     }
 
-    private func applyHabitBreathing(to button: UIButton) {
-        guard !UIAccessibility.isReduceMotionEnabled else { return }
-        button.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.14)
-        let pulse = CABasicAnimation(keyPath: "transform.scale")
-        pulse.fromValue = 1.0
-        pulse.toValue = 1.045
-        pulse.duration = 1.1
-        pulse.autoreverses = true
-        pulse.repeatCount = .infinity
-        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        button.layer.add(pulse, forKey: "habitBreathing")
-    }
-
-    private func updateToneKeyAppearance() {
-        let nextCharacters = toneFreeMode
-            ? engine.nextToneFreeCharacters(for: composing)
-            : engine.nextCharacters(for: composing)
+    private func updateToneKeyAppearance(nextCharacters: Set<Character>) {
         let toneCharacters = Set(toneMarks.keys).union(["_"])
         let isChoosingTone = !toneFreeMode
             && !composing.isEmpty
@@ -333,10 +384,7 @@ final class KeyboardViewController: UIInputViewController {
             : UIColor.systemBackground
     }
 
-    private func updateSoundKeyAppearance() {
-        let nextCharacters = toneFreeMode
-            ? engine.nextToneFreeCharacters(for: composing)
-            : engine.nextCharacters(for: composing)
+    private func updateSoundKeyAppearance(nextCharacters: Set<Character>) {
         let toneCharacters = Set(toneMarks.keys).union(["_"])
         let isChoosingSound = chineseMode
             && !composing.isEmpty
@@ -382,21 +430,23 @@ final class KeyboardViewController: UIInputViewController {
         let key = (sender as? KeyboardButton)?.inputKey ?? ""
         if key.hasPrefix("__candidate__") {
             let word = String(key.dropFirst("__candidate__".count))
-            pendingAutomaticCommit = nil
             awaitingCandidateConfirmation = false
             commit(word, learn: true)
             clearComposing()
             return
         }
         switch key {
-        case "__nextCandidates__":
-            let pageCount = max(1, Int(ceil(Double(candidates.count) / 8.0)))
-            candidatePage = (candidatePage + 1) % pageCount
+        case "__nextCharacters__":
+            let pageCount = max(1, Int(ceil(Double(characterCandidates.count) / 6.0)))
+            characterCandidatePage = (characterCandidatePage + 1) % pageCount
+            rebuildCandidates()
+        case "__nextPhrases__":
+            let pageCount = max(1, Int(ceil(Double(phraseCandidates.count) / 4.0)))
+            phraseCandidatePage = (phraseCandidatePage + 1) % pageCount
             rebuildCandidates()
         case "__toneFree__":
             toneFreeMode.toggle()
             UserDefaults.standard.set(toneFreeMode, forKey: "HsuKeyboard.toneFreeMode")
-            pendingAutomaticCommit = nil
             clearComposing()
         case "__mode__":
             if modeLongPressTriggered {
@@ -404,13 +454,9 @@ final class KeyboardViewController: UIInputViewController {
                 return
             }
             if chineseMode {
-                pendingAutomaticCommit = nil
-                // Never lose a completed candidate to an accidental mode tap.
-                if !candidates.isEmpty {
-                    commitFirst(learn: true)
-                    composing = ""
-                    candidates = []
-                } else if !composing.isEmpty {
+                // Switching modes is never an implicit confirmation. Preserve
+                // the code so the user can resume it after returning to 許氏.
+                if !composing.isEmpty {
                     savedComposing = composing
                     composing = ""
                     candidates = []
@@ -432,26 +478,17 @@ final class KeyboardViewController: UIInputViewController {
                 awaitingCandidateConfirmation = false
                 refresh()
             } else {
-                if let pendingAutomaticCommit {
-                    languageModel.rejectAutomaticCommit(
-                        selection: pendingAutomaticCommit.word,
-                        context: pendingAutomaticCommit.context
-                    )
-                    self.pendingAutomaticCommit = nil
-                }
                 textDocumentProxy.deleteBackward()
             }
         case "__space__":
             handleSpace()
         case "__return__":
-            pendingAutomaticCommit = nil
             clearComposing()
             textDocumentProxy.insertText("\n")
         default:
             if chineseMode {
                 handleChineseKey(key)
             } else {
-                pendingAutomaticCommit = nil
                 textDocumentProxy.insertText(key)
             }
         }
@@ -463,12 +500,6 @@ final class KeyboardViewController: UIInputViewController {
         if toneFreeMode {
             handleToneFreeKey(key)
             return
-        }
-
-        // After the first key of the next sound shape has been accepted, the
-        // prior automatic commit is no longer an immediate correction target.
-        if !composing.isEmpty {
-            pendingAutomaticCommit = nil
         }
 
         let extended = composing + key
@@ -483,13 +514,9 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         if !candidates.isEmpty {
-            guard automaticallyCommitFirstIfTrusted() else {
-                awaitingCandidateConfirmation = true
-                refresh()
-                return
-            }
-            composing = ""
-            candidates = []
+            awaitingCandidateConfirmation = true
+            refresh()
+            return
         }
 
         let nextCode = composing + key
@@ -513,23 +540,6 @@ final class KeyboardViewController: UIInputViewController {
         // A tone-free stream has no explicit syllable boundary. Keep extending
         // whenever the dictionary's tone-free index permits it, then ask for a
         // manual choice only when the stream can no longer continue safely.
-        if !composing.isEmpty {
-            pendingAutomaticCommit = nil
-        }
-
-        // 免調 can still accept a familiar legacy tone tap when it completes
-        // the current sound. For example, `be` already means 比／筆 here, but
-        // a user with the old muscle memory may finish it as `bef`. Only
-        // absorb the key when the tone-explicit lookup is an exact hit, so an
-        // actual next syllable beginning with f/d/j/s remains available.
-        if let toneKey = key.first,
-           toneMarks[toneKey] != nil,
-           !engine.candidates(for: composing + key).isEmpty {
-            awaitingCandidateConfirmation = false
-            refresh()
-            return
-        }
-
         let extended = composing + key
         if !candidates.isEmpty && engine.hasToneFreePrefix(for: extended) {
             composing = extended
@@ -537,13 +547,9 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         if !candidates.isEmpty {
-            guard automaticallyCommitFirstIfTrusted() else {
-                awaitingCandidateConfirmation = true
-                refresh()
-                return
-            }
-            composing = ""
-            candidates = []
+            awaitingCandidateConfirmation = true
+            refresh()
+            return
         }
 
         let nextCode = composing + key
@@ -567,7 +573,6 @@ final class KeyboardViewController: UIInputViewController {
         // Once candidates are visible, Space confirms the default candidate
         // rather than starting a new phrase code.
         if !candidates.isEmpty {
-            pendingAutomaticCommit = nil
             awaitingCandidateConfirmation = false
             commitFirst(learn: true)
             clearComposing()
@@ -575,7 +580,6 @@ final class KeyboardViewController: UIInputViewController {
         }
 
         if toneFreeMode {
-            pendingAutomaticCommit = nil
             textDocumentProxy.insertText(" ")
             clearComposing()
             return
@@ -586,7 +590,6 @@ final class KeyboardViewController: UIInputViewController {
             composing = extended
             refresh()
         } else {
-            pendingAutomaticCommit = nil
             commitFirst()
             textDocumentProxy.insertText(" ")
             clearComposing()
@@ -599,28 +602,21 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    private func automaticallyCommitFirstIfTrusted() -> Bool {
-        guard let first = candidates.first else { return true }
-        let context = textDocumentProxy.documentContextBeforeInput
-        guard languageModel.isSafeToAutoCommit(selection: first, context: context) else {
-            return false
-        }
-        commit(first)
-        pendingAutomaticCommit = (first, context)
-        awaitingCandidateConfirmation = false
-        return true
-    }
-
     private func commit(_ word: String, learn: Bool = false) {
         if learn {
-            languageModel.learn(selection: word, context: textDocumentProxy.documentContextBeforeInput)
+            languageModel.learn(
+                selection: word,
+                code: composing,
+                context: textDocumentProxy.documentContextBeforeInput
+            )
         }
         textDocumentProxy.insertText(word)
     }
 
     private func clearComposing() {
         composing = ""
-        candidatePage = 0
+        characterCandidatePage = 0
+        phraseCandidatePage = 0
         candidatePageCode = ""
         awaitingCandidateConfirmation = false
         refresh()
@@ -638,7 +634,8 @@ final class KeyboardViewController: UIInputViewController {
 
     private func refresh() {
         if candidatePageCode != composing {
-            candidatePage = 0
+            characterCandidatePage = 0
+            phraseCandidatePage = 0
             candidatePageCode = composing
         }
         let exactCandidates = composing.isEmpty
@@ -646,7 +643,11 @@ final class KeyboardViewController: UIInputViewController {
             : toneFreeMode
                 ? engine.toneFreeCandidates(for: composing)
                 : engine.candidates(for: composing)
-        let phraseCandidates = exactCandidates.isEmpty
+        // A one-key prefix is both expensive and too broad for useful phrase
+        // prediction. Start word prediction after the second key, while
+        // keeping same-sound character lookup immediate.
+        let shouldPredictPhrases = composing.count >= 2
+        let dictionaryPhraseCandidates = exactCandidates.isEmpty || !shouldPredictPhrases
             ? []
             : toneFreeMode
                 ? engine.toneFreePhraseCandidates(startingWith: composing)
@@ -655,36 +656,51 @@ final class KeyboardViewController: UIInputViewController {
         // tone-free mode, combine valid sound-shape segmentations as a small
         // fallback lattice, so `ewli` can still offer 要來.  These remain
         // candidates only; the keyboard never commits a model guess blindly.
-        let composedCandidates = toneFreeMode
+        let composedCandidates = toneFreeMode && shouldPredictPhrases
             ? engine.toneFreeComposedCandidates(for: composing)
             : []
         // Keep every exact same-sound character ahead of phrase shortcuts.
         // Otherwise a long phrase list can make a common lower-ranked
         // homophone impossible to discover in the candidate strip.
-        let phraseOnly = (phraseCandidates + composedCandidates).reduce(into: [String]()) { results, candidate in
+        let phraseOnly = (dictionaryPhraseCandidates + composedCandidates).reduce(into: [String]()) { results, candidate in
             guard !exactCandidates.contains(candidate), !results.contains(candidate) else { return }
             results.append(candidate)
         }
-        let rawCandidates = exactCandidates + phraseOnly
-        candidates = languageModel.rank(
-            rawCandidates,
+        let context = textDocumentProxy.documentContextBeforeInput
+        characterCandidates = languageModel.rank(
+            exactCandidates,
             code: composing,
-            context: textDocumentProxy.documentContextBeforeInput,
-            useNeuralReranker: toneFreeMode
+            context: context
         )
+        phraseCandidates = languageModel.rank(
+            phraseOnly,
+            code: composing,
+            context: context
+        )
+        // Space confirms the first character candidate when available. A
+        // phrase is never inserted merely because it ranked highly.
+        candidates = characterCandidates + phraseCandidates
         toneFreeButton?.setTitle(toneFreeMode ? "免調 ✓" : "免調", for: .normal)
         let baseStatus = chineseMode
             ? composing.isEmpty
                 ? toneFreeMode ? "許氏免調  ·  就緒" : "許氏注音  ·  就緒"
                 : toneFreeMode
-                    ? "許氏免調  ·  \(composing)  ·  \(candidates.count) 候選"
-                    : "許氏注音  ·  \(phoneticComposition())  ·  \(composing)  ·  \(candidates.count) 候選"
+                    ? "許氏免調  ·  \(composing)  ·  字 \(characterCandidates.count) / 詞 \(phraseCandidates.count)"
+                    : "許氏注音  ·  \(phoneticComposition())  ·  \(composing)  ·  字 \(characterCandidates.count) / 詞 \(phraseCandidates.count)"
             : "英文字母  ·  中 / EN 切回許氏"
         statusLabel.text = awaitingCandidateConfirmation
             ? "\(baseStatus)  ·  點候選或按空格確認"
             : baseStatus
         rebuildCandidates()
-        updateSoundKeyAppearance()
-        updateToneKeyAppearance()
+        let nextCharacters: Set<Character>
+        if chineseMode {
+            nextCharacters = toneFreeMode
+                ? engine.nextToneFreeCharacters(for: composing)
+                : engine.nextCharacters(for: composing)
+        } else {
+            nextCharacters = []
+        }
+        updateSoundKeyAppearance(nextCharacters: nextCharacters)
+        updateToneKeyAppearance(nextCharacters: nextCharacters)
     }
 }

@@ -6,25 +6,14 @@ An iOS prototype of the Hsu (許氏) Bopomofo keyboard.
 
 It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input:
 
-- **Safe continuous input** — completed tones delimit syllables. A candidate becomes eligible for automatic continuation only after explicit local confirmations; an immediate backspace revokes that trust until it is confirmed again.
+- **Safe continuous input** — completed tones delimit syllables. The keyboard never inserts a candidate until the user taps it or confirms it with Space.
 - **One-syllable phrase suggestions** — completing a first syllable can suggest longer words, such as `自己` or `便宜`.
-- **Findable candidates** — exact same-sound characters come before phrase shortcuts; eight candidates are shown at a time and **More** cycles through additional pages.
+- **Findable candidates** — same-sound characters and phrase predictions have separate rows, each with its own **More** page.
 - **Adaptive ranking** — confirmed candidates are learned locally to improve future ordering.
-- **Tone-free Hsu continuous typing** — tap **免調** to omit `s d f j` and Space tones. The keyboard segments valid Hsu sound shapes (for example, `ewli` can offer 「要來」) and uses a tiny local candidate reranker.
-- **Habit breathing** — a safe automatic candidate can gently pulse as a local confidence cue; it respects Reduce Motion.
+- **Tone-free Hsu continuous typing** — tap **免調** to omit `s d f j` and Space tones. The keyboard segments valid Hsu sound shapes (for example, `ewli` can offer 「要來」); entering tones remains available to narrow the candidates.
 - **Instant phonetic feedback** — English QWERTY keycaps stay fixed while the composition line shows Bopomofo, Hsu code, tones, and valid next-key hints.
 
-All candidate lookup and adaptive learning run on device. The learner stores only local selection and immediate-auto-correction counts; it does not upload typed text or require Full Access.
-
-## Bundled candidate reranker / 內建候選排序模型
-
-Tone-free mode bundles the 4.5 MB `sentence-model.safetensors` weight from [chinese-ime-lm](https://github.com/metasequoiaime/chinese-ime-lm), plus its Apache-2.0 reference FFI compiled into an iOS arm64 static library. It ranks at most nine dictionary/segmentation candidates already produced by the Hsu engine; it does not generate arbitrary text, send keystrokes over the network, or replace the keyboard's dictionary.
-
-免調模式內建 [chinese-ime-lm](https://github.com/metasequoiaime/chinese-ime-lm) 的 4.5 MB `sentence-model.safetensors` 權重，以及其編譯為 iOS arm64 靜態函式庫的 Apache-2.0 參考 FFI。模型只會重排許氏引擎已產生的至多九個候選，不會自由生成文字、不會把按鍵傳上網，也不會取代許氏詞典。
-
-The model's Apache-2.0 license and required corpus attribution are retained in `ThirdPartyNotices/`. The bundled weight declares C4 Chinese (ODC-BY) and LCCC (MIT) attribution in its safetensors metadata.
-
-模型的 Apache-2.0 授權與必要語料署名保留在 `ThirdPartyNotices/`。隨附權重的 safetensors 中繼資料標示 C4 中文部分（ODC-BY）與 LCCC（MIT）的署名。
+All candidate lookup and adaptive learning run on device. The learner stores only local candidate selections; it does not upload typed text or require Full Access.
 
 ## Data source / 資料來源
 
@@ -80,30 +69,24 @@ After installation, enable **許氏鍵盤** in **Settings → General → Keyboa
 - `Sources/HsuKeyboardExt/KeyboardViewController.swift` — keyboard UI and composition flow.
 - `Sources/HsuKeyboardExt/HsuEngine.swift` — Hsu code lookup and phrase completion.
 - `Sources/HsuKeyboardExt/HsuLanguageModel.swift` — local adaptive n-gram ranking.
-- `Sources/HsuKeyboardExt/HsuNeuralReranker.swift` — local Apache-2.0 IME reranker adapter used by 免調 mode.
-- `Sources/HsuKeyboardExt/Resources/sentence-model.safetensors` — bundled 4.5 MB candidate-ranking weight.
-- `Sources/CChineseIMELM/` — iOS arm64 static C ABI bridge for the bundled model.
 - `Sources/HsuKeyboardExt/hsu-dict.json` — candidate dictionary.
 - `Sources/HsuKeyboardExt/HsuReadings.swift` — compact character-to-initial table for ambiguous J/V/C labels.
-- `MODEL.md` — optional Core ML reranker interface.
-- `ThirdPartyNotices/` — Apache-2.0 license and model attribution notices.
 - `demos/hsu-ios-flow-demo.html` — interactive browser demo of the iOS input flow.
 - `docs/` — screenshots embedded in this README.
 
 ## Status
 
-This is an experimental prototype. Tone-free mode includes a small local IME reranker; the separate optional Core ML hook remains available for future experiments. Standard tone-explicit Hsu input continues to use dictionary order plus the local learner.
+This is an experimental prototype. Both standard and tone-free Hsu use dictionary candidates plus local selection learning; no neural model runs in the keyboard.
 
 ## 中文說明
 
 ### 功能
 
-- **安全連打**：聲調會界定音節；候選必須經本機明確確認後才取得自動連打資格。若自動送出後立刻退格，會降級並需要再次確認。
+- **安全連打**：聲調會界定音節；候選只會在點選或按空格確認後送出，絕不自動上字。
 - **一音組詞**：完成第一個音後，即可顯示以該音開頭的詞組候選，例如「自己」或「便宜」。
-- **找得到候選**：同音單字會先於詞組顯示；每頁八個候選，按「更多」可循環查看後續頁面。
+- **找得到候選**：同音單字與詞組預測分成兩列；每列可獨立按「更多」翻頁。
 - **本機學習**：點選候選或以空格確認後，會在手機本機記住選字偏好，改善後續排序。
-- **免調連打**：按「免調」可省略 `s d f j` 與空格聲調；鍵盤會切分有效的許氏聲形（例如 `ewli` 可出現「要來」），並用小型本機模型重排候選。
-- **選字呼吸**：取得安全自動送字資格的第一候選會以輕微呼吸提示本機信心；系統啟用「減少動態效果」時不播放動畫。
+- **免調連打**：按「免調」可省略 `s d f j` 與空格聲調；鍵盤會切分有效的許氏聲形（例如 `ewli` 可出現「要來」），仍可補聲調縮小候選。
 - **即時注音**：鍵帽固定為英文 QWERTY；上方同步顯示目前鍵碼的注音、原始鍵碼與候選數。
 - **選音與聲調提示**：可接續的英文鍵會反白；聲調 `˙`、`ˊ`、`ˇ`、`ˋ`、`ˉ` 顯示於上方組字列。
 
@@ -121,4 +104,4 @@ xtool dev run --usb
 
 ### 目前狀態
 
-這是實驗性原型。免調模式已內建小型本機輸入法候選重排模型；另保留可選的 Core ML 介面供日後實驗。保留聲調的標準許氏模式仍以詞典順序加上本機學習排序。
+這是實驗性原型。標準與免調許氏皆以詞典順序加上本機選字學習排序；鍵盤不執行神經網路模型。

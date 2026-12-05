@@ -1,4 +1,0 @@
-module CChineseIMELM {
-  header "chinese_ime_lm.h"
-  export *
-}

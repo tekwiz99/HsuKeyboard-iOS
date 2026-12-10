@@ -24,6 +24,8 @@ final class KeyboardViewController: UIInputViewController {
     private var characterCandidates: [String] = []
     private var phraseCandidates: [String] = []
     private var followingCandidates: [String] = []
+    private var pendingHint = ""
+    private var pendingFull = ""
     private var lastCommittedCode = ""
     private var lastCommittedText = ""
     private var characterCandidatePage = 0
@@ -40,6 +42,14 @@ final class KeyboardViewController: UIInputViewController {
     private let phraseCandidateStack = UIStackView()
     private let followingCandidateScrollView = UIScrollView()
     private let followingCandidateStack = UIStackView()
+    private let continuationButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.titleLabel?.font = .systemFont(ofSize: 12)
+        button.setTitleColor(.systemBlue, for: .normal)
+        button.contentHorizontalAlignment = .left
+        button.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        return button
+    }()
     private let rowsStack = UIStackView()
     private var letterButtons: [Character: KeyboardButton] = [:]
     private var modeButton: KeyboardButton?
@@ -196,6 +206,9 @@ final class KeyboardViewController: UIInputViewController {
         firstCandidateRow.addArrangedSubview(characterCandidateScrollView)
         firstCandidateRow.addArrangedSubview(statusLabel)
         root.addArrangedSubview(firstCandidateRow)
+        continuationButton.isHidden = true
+        continuationButton.addTarget(self, action: #selector(pendingContinuationTapped), for: .touchUpInside)
+        root.addArrangedSubview(continuationButton)
         root.addArrangedSubview(phraseCandidateScrollView)
         root.addArrangedSubview(followingCandidateScrollView)
 
@@ -479,6 +492,12 @@ final class KeyboardViewController: UIInputViewController {
             modeButton.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.20)
             modeButton.accessibilityLabel = "目前是英文；點一下切換許氏中文"
         }
+    }
+
+    @objc private func pendingContinuationTapped() {
+        guard !pendingFull.isEmpty else { return }
+        textDocumentProxy.insertText(pendingFull)
+        clearComposing()
     }
 
     @objc private func togglePracticeMode() {
@@ -772,6 +791,21 @@ final class KeyboardViewController: UIInputViewController {
         // Space confirms the first character candidate when available. A
         // phrase is never inserted merely because it ranked highly.
         candidates = characterCandidates + phraseCandidates
+        pendingHint = ""
+        pendingFull = ""
+        if chineseMode && !composing.isEmpty {
+            for candidate in Array((characterCandidates + phraseCandidates).prefix(8)) {
+                guard candidate.count > 1,
+                      let next = engine.followingWords(after: composing, text: candidate, limit: 1).first else {
+                    continue
+                }
+                pendingHint = "\(candidate) → \(next)"
+                pendingFull = candidate + next
+                break
+            }
+        }
+        continuationButton.setTitle(pendingHint, for: .normal)
+        continuationButton.isHidden = pendingHint.isEmpty
         // Do not reserve empty candidate rows. At rest the keyboard starts
         // directly with its compact status/keys; rows appear only while a
         // code has real choices to show.

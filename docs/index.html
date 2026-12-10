@@ -18,6 +18,8 @@
   .phone { width:390px; margin:0 auto; border:8px solid #0b0d11; border-radius:30px; background:#d1d5dc; box-shadow:0 18px 50px #0008; overflow:hidden; color:#111; }
   .status { padding:8px 12px 4px; font-size:12px; color:#5c6472; }
   .cands { display:flex; gap:4px; padding:4px 8px 8px; overflow-x:auto; min-height:44px; border-bottom:1px solid #b9bec8; }
+  .pending { min-height:20px; padding:2px 10px; font-size:12px; color:#145a9c; cursor:pointer; }
+  .pending:empty { display:none; }
   .cands button { white-space:nowrap; border:0; background:transparent; font-size:18px; padding:2px 8px; cursor:pointer; border-radius:6px; color:#111; }
   .cands button:first-child { background:#e8eef5; }
   .cands .empty { color:#7c8493; font-size:12px; align-self:center; }
@@ -65,6 +67,7 @@
       <div class="phone">
         <div class="status" id="status">許氏注音 ·  · 0 候選</div>
         <div class="cands" id="cands"></div>
+        <div class="pending" id="pending"></div>
         <div class="textbox" id="textbox"></div>
         <div class="cands" id="following"></div>
         <div class="stage">
@@ -88,6 +91,7 @@
         <button onclick="demoYichang()">▶ e_vkf 的 v=ㄔ</button>
         <button onclick="demoDe()">▶ dgs 的 g=ㄜ</button>
         <button onclick="demoXijiao()">▶ 下文：斤斤 → 計較</button>
+        <button onclick="demoPending()">▶ 選字前提示</button>
         <button class="ghost" id="practicebtn" onclick="togglePractice()">練習模式：關</button>
         <button class="ghost" onclick="reset()">清空</button>
       </div>
@@ -249,6 +253,11 @@ function refresh(){
   const c=el('cands'); c.innerHTML='';
   if(candidates.length) candidates.slice(0,60).forEach((w,i)=>{ const b=document.createElement('button'); b.textContent=w; if(i===0)b.style.background='#e8eef5'; b.onclick=()=>pick(w); c.appendChild(b); });
   else c.innerHTML='<span class="empty">'+(composing&&isTone?'只剩聲調可選':'尚無候選')+'</span>';
+  const p=el('pending'); p.innerHTML='';
+  if(composing==='jenjen'){
+    p.textContent='斤斤 → 計較';
+    p.onclick=()=>{ text+='斤斤計較'; composing=''; refresh(); el('caption').textContent='點上方提示 → 直接插入「斤斤計較」。'; };
+  }
   const f=el('following'); f.innerHTML='';
   if(nextWords.length){
     nextWords.forEach(w=>{
@@ -384,6 +393,11 @@ async function demoDe(){
   for(const ch of ['d','g','s']){ handleChineseKey(ch); await wait(520); }
   el('caption').textContent='dgs（的）跑完後，已用的 g 鍵保留讀音 ㄜ（不是聲母 ㄍ）。';
 }
+async function demoPending(){
+  reset(); composing='jenjen';
+  el('caption').textContent='鍵碼打完、還沒選字時，上方先提示「斤斤 → 計較」；點一下直接插入整句。';
+  refresh();
+}
 async function demoXijiao(){
   reset(); text='斤斤'; nextWords=['計較'];
   el('caption').textContent='確認「斤斤」後，下文列出現「計較」（來自詞組 jenjenjejew）。';
@@ -406,7 +420,7 @@ function togglePractice(){
 function reset(){ lastStep=''; composing=''; candidates=[]; text=''; chineseMode=true; savedComposing=''; nextWords=[]; bpLong=false; modeLong=false; bpUp(); modeUp(); unigram={}; bigram={}; el('learned').textContent='目前學習次數：0'; el('caption').textContent='已清空。'; refresh(); }
 refresh();
 const q=new URLSearchParams(location.search).get('demo');
-if(q==='phrase')demoPhrase(); if(q==='tone')demoTone(); if(q==='space')demoSpace(); if(q==='jjlewd')demoJiliao(); if(q==='keyi')demoKeyi(); if(q==='yichang')demoYichang(); if(q==='de')demoDe(); if(q==='xijiao')demoXijiao();
+if(q==='phrase')demoPhrase(); if(q==='tone')demoTone(); if(q==='space')demoSpace(); if(q==='jjlewd')demoJiliao(); if(q==='keyi')demoKeyi(); if(q==='yichang')demoYichang(); if(q==='de')demoDe(); if(q==='xijiao')demoXijiao(); if(q==='pending')demoPending();
 if(new URLSearchParams(location.search).has('practice')) togglePractice();
 </script>
 </body>

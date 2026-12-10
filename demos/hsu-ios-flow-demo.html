@@ -251,7 +251,6 @@ function refresh(){
   else c.innerHTML='<span class="empty">'+(composing&&isTone?'只剩聲調可選':'尚無候選')+'</span>';
   const f=el('following'); f.innerHTML='';
   if(nextWords.length){
-    const lab=document.createElement('span'); lab.className='empty'; lab.textContent='下文'; f.appendChild(lab);
     nextWords.forEach(w=>{
       const b=document.createElement('button'); b.textContent=w; b.style.color='#145a9c';
       b.onclick=()=>{ text+=w; nextWords=[]; el('caption').textContent='點「'+w+'」→ 直接接到下文。'; refresh(); };

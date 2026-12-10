@@ -29,6 +29,7 @@ final class HsuEngine {
     /// a user type a complete stream without first committing its prefix.
     private let mobileToneFreePhraseAdditions: [String: [String]] = [
         "tidxmdydw": ["台灣大道"],
+        "jenjen": ["斤斤"],
     ]
 
     init() {

@@ -309,12 +309,6 @@ final class KeyboardViewController: UIInputViewController {
             view.removeFromSuperview()
         }
         guard !followingCandidates.isEmpty else { return }
-        let label = UILabel()
-        label.text = "下文"
-        label.font = .systemFont(ofSize: 11)
-        label.textColor = .secondaryLabel
-        label.widthAnchor.constraint(equalToConstant: 34).isActive = true
-        followingCandidateStack.addArrangedSubview(label)
         for word in followingCandidates {
             let button = makeCandidateButton(word, inputKey: "__following__\(word)")
             button.setTitleColor(.systemBlue, for: .normal)
@@ -760,7 +754,7 @@ final class KeyboardViewController: UIInputViewController {
             : engine.meaningfulPhraseCandidates(startingWith: exactCandidates)
         // Keep exact candidates separate from meaningful, dictionary-backed
         // phrase suggestions. Do not synthesize arbitrary character chains.
-        let phraseOnly = (pretrainedPhraseCandidates + mobilePhraseCandidates + dictionaryPhraseCandidates).reduce(into: [String]()) { results, candidate in
+        let phraseOnly = (mobilePhraseCandidates + pretrainedPhraseCandidates + dictionaryPhraseCandidates).reduce(into: [String]()) { results, candidate in
             guard !exactCandidates.contains(candidate), !results.contains(candidate) else { return }
             results.append(candidate)
         }

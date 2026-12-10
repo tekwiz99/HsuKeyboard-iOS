@@ -339,6 +339,15 @@ final class HsuEngine {
         phraseLanguageModel.candidates(for: code, limit: limit)
     }
 
+    /// Next-word ("下文") suggestions after a confirmed candidate. Both the
+    /// committed code and text are needed so a phrase such as `jenjenjejew`
+    /// can offer `計較` after the user confirms `斤斤`.
+    func followingWords(after code: String, text: String, limit: Int = 6) -> [String] {
+        phraseLanguageModel.followingTexts(
+            for: toneFreeCode(for: code), after: text, limit: limit
+        )
+    }
+
     /// The generated source table contains the ㄇㄜ series under `my`, while
     /// the Hsu layout uses `mg` (`g` becomes ㄜ after an initial).  Normalize
     /// that legacy table spelling at the lookup boundary so typing remains

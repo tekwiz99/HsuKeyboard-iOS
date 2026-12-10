@@ -10,6 +10,7 @@ It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input
 - **One-syllable phrase suggestions** — completing a first syllable can suggest longer words, such as `自己` or `便宜`.
 - **Findable candidates** — same-sound characters and phrase predictions have separate rows, each with its own **More** page.
 - **Adaptive ranking** — confirmed candidates are learned locally to improve future ordering.
+- **Next-word suggestions (下文)** — after confirming a candidate, real phrase suffixes are offered in a separate row; for example, confirming `斤斤` offers `計較`.
 - **Tone-free Hsu continuous typing** — tap **免調** to omit `s d f j` and Space tones. The keyboard segments valid Hsu sound shapes (for example, `ewli` can offer 「要來」); entering tones remains available to narrow the candidates.
 - **Instant phonetic feedback** — English QWERTY keycaps stay fixed while the composition line shows Bopomofo, Hsu code, tones, and valid next-key hints.
 
@@ -100,6 +101,7 @@ This is an experimental prototype. Standard Hsu uses dictionary candidates plus 
 - **一音組詞**：完成第一個音後，即可顯示以該音開頭的詞組候選，例如「自己」或「便宜」。
 - **找得到候選**：同音單字與詞組預測分成兩列；每列可獨立按「更多」翻頁。
 - **本機學習**：點選候選或以空格確認後，會在手機本機記住選字偏好，改善後續排序。
+- **下文建議**：確認候選後，另一列會顯示詞庫中真實的後續詞；例如確認「斤斤」後可選「計較」。
 - **預訓練詞組排序**：免調模式使用內建正體詞組頻率，讓完整或混用聲調的連打優先顯示自然詞組；只重排真實候選，絕不自動送字。
 - **免調連打**：按「免調」可省略 `s d f j` 與空格聲調；鍵盤會切分有效的許氏聲形（例如 `ewli` 可出現「要來」），仍可補聲調縮小候選。
 - **即時注音**：鍵帽固定為英文 QWERTY；上方同步顯示目前鍵碼的注音、原始鍵碼與候選數。

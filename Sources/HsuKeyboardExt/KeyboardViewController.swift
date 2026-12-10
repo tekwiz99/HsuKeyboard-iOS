@@ -23,6 +23,9 @@ final class KeyboardViewController: UIInputViewController {
     private var awaitingCandidateConfirmation = false
     private var characterCandidates: [String] = []
     private var phraseCandidates: [String] = []
+    private var followingCandidates: [String] = []
+    private var lastCommittedCode = ""
+    private var lastCommittedText = ""
     private var characterCandidatePage = 0
     private var phraseCandidatePage = 0
     private var candidatePageCode = ""
@@ -35,6 +38,8 @@ final class KeyboardViewController: UIInputViewController {
     private let characterCandidateStack = UIStackView()
     private let phraseCandidateScrollView = UIScrollView()
     private let phraseCandidateStack = UIStackView()
+    private let followingCandidateScrollView = UIScrollView()
+    private let followingCandidateStack = UIStackView()
     private let rowsStack = UIStackView()
     private var letterButtons: [Character: KeyboardButton] = [:]
     private var modeButton: KeyboardButton?
@@ -146,9 +151,7 @@ final class KeyboardViewController: UIInputViewController {
         // optional 免調 index on this same, single-threaded controller.
         DispatchQueue.main.async { [weak self] in
             self?.engine.prepareToneFreeIndex()
-            if self?.toneFreeMode == true {
-                self?.engine.prepareToneFreePhraseLanguageModel()
-            }
+            self?.engine.prepareToneFreePhraseLanguageModel()
         }
     }
 
@@ -185,6 +188,8 @@ final class KeyboardViewController: UIInputViewController {
 
         configureCandidateRow(characterCandidateScrollView, stack: characterCandidateStack)
         configureCandidateRow(phraseCandidateScrollView, stack: phraseCandidateStack)
+        configureCandidateRow(followingCandidateScrollView, stack: followingCandidateStack)
+        followingCandidateScrollView.isHidden = true
         firstCandidateRow.axis = .horizontal
         firstCandidateRow.spacing = 6
         firstCandidateRow.alignment = .center
@@ -192,6 +197,7 @@ final class KeyboardViewController: UIInputViewController {
         firstCandidateRow.addArrangedSubview(statusLabel)
         root.addArrangedSubview(firstCandidateRow)
         root.addArrangedSubview(phraseCandidateScrollView)
+        root.addArrangedSubview(followingCandidateScrollView)
 
         rowsStack.axis = .vertical
         rowsStack.spacing = 6
@@ -295,6 +301,25 @@ final class KeyboardViewController: UIInputViewController {
             nextKey: "__nextPhrases__",
             emptyText: nil
         )
+    }
+
+    private func rebuildFollowingRow() {
+        for view in followingCandidateStack.arrangedSubviews {
+            followingCandidateStack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        guard !followingCandidates.isEmpty else { return }
+        let label = UILabel()
+        label.text = "下文"
+        label.font = .systemFont(ofSize: 11)
+        label.textColor = .secondaryLabel
+        label.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        followingCandidateStack.addArrangedSubview(label)
+        for word in followingCandidates {
+            let button = makeCandidateButton(word, inputKey: "__following__\(word)")
+            button.setTitleColor(.systemBlue, for: .normal)
+            followingCandidateStack.addArrangedSubview(button)
+        }
     }
 
     private func rebuildCandidateRow(
@@ -494,6 +519,15 @@ final class KeyboardViewController: UIInputViewController {
             clearComposing()
             return
         }
+        if key.hasPrefix("__following__") {
+            let word = String(key.dropFirst("__following__".count))
+            textDocumentProxy.insertText(word)
+            lastCommittedText = ""
+            lastCommittedCode = ""
+            followingCandidates = []
+            refresh()
+            return
+        }
         switch key {
         case "__nextCharacters__":
             let pageCount = max(1, Int(ceil(Double(characterCandidates.count) / 6.0)))
@@ -543,6 +577,8 @@ final class KeyboardViewController: UIInputViewController {
                 refresh()
             } else {
                 textDocumentProxy.deleteBackward()
+                lastCommittedText = ""
+                lastCommittedCode = ""
             }
         case "__space__":
             handleSpace()
@@ -667,6 +703,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func commit(_ word: String, learn: Bool = false) {
+        lastCommittedCode = composing
+        lastCommittedText = word
         if learn {
             languageModel.learn(
                 selection: word,
@@ -757,6 +795,15 @@ final class KeyboardViewController: UIInputViewController {
             ? "\(baseStatus)  ·  點候選或按空格確認"
             : baseStatus
         if practiceMode { statusLabel.text = (statusLabel.text ?? "") + "  ·  練習" }
+        if composing.isEmpty && !lastCommittedText.isEmpty {
+            followingCandidates = engine.followingWords(
+                after: lastCommittedCode, text: lastCommittedText
+            )
+        } else {
+            followingCandidates = []
+        }
+        followingCandidateScrollView.isHidden = followingCandidates.isEmpty
+        rebuildFollowingRow()
         rebuildCandidates()
         let nextCharacters: Set<Character>
         if chineseMode {

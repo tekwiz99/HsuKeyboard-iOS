@@ -44,10 +44,12 @@ final class KeyboardViewController: UIInputViewController {
     private let followingCandidateStack = UIStackView()
     private let continuationButton: UIButton = {
         let button = UIButton(type: .system)
-        button.titleLabel?.font = .systemFont(ofSize: 12)
+        button.titleLabel?.font = .systemFont(ofSize: 14)
         button.setTitleColor(.systemBlue, for: .normal)
+        button.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.10)
+        button.layer.cornerRadius = 5
         button.contentHorizontalAlignment = .left
-        button.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
         return button
     }()
     private let rowsStack = UIStackView()
@@ -794,7 +796,15 @@ final class KeyboardViewController: UIInputViewController {
         pendingHint = ""
         pendingFull = ""
         if chineseMode && !composing.isEmpty {
-            for candidate in Array((characterCandidates + phraseCandidates).prefix(8)) {
+            // In 注音 mode the exact code may not have a phrase entry, so also
+            // try the tone-free surface (jen_jen_ -> jenjen -> 斤斤 -> 計較).
+            var hintSources = characterCandidates + phraseCandidates
+            if !toneFreeMode {
+                hintSources += engine.mobileToneFreePhraseCandidates(startingWith: composing)
+                hintSources += engine.toneFreeCandidates(for: composing)
+            }
+            var seen: Set<String> = []
+            for candidate in hintSources where seen.insert(candidate).inserted {
                 guard candidate.count > 1,
                       let next = engine.followingWords(after: composing, text: candidate, limit: 1).first else {
                     continue

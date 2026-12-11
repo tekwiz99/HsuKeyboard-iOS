@@ -215,6 +215,18 @@ final class KeyboardViewController: UIInputViewController {
         firstCandidateRow.alignment = .center
         firstCandidateRow.addArrangedSubview(characterCandidateScrollView)
         firstCandidateRow.addArrangedSubview(statusLabel)
+        // 免調 lives at the top right, replacing the old 許氏免調 status text.
+        let toneFree = KeyboardButton(type: .system)
+        toneFree.inputKey = "__toneFree__"
+        toneFree.setTitle("免調", for: .normal)
+        toneFree.titleLabel?.font = .systemFont(ofSize: 12)
+        toneFree.backgroundColor = UIColor.systemGray4
+        toneFree.layer.cornerRadius = 5
+        toneFree.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        toneFree.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        toneFree.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
+        toneFreeButton = toneFree
+        firstCandidateRow.addArrangedSubview(toneFree)
         root.addArrangedSubview(firstCandidateRow)
         continuationButton.isHidden = true
         continuationButton.addTarget(self, action: #selector(pendingContinuationTapped), for: .touchUpInside)
@@ -254,9 +266,6 @@ final class KeyboardViewController: UIInputViewController {
         let space = makeButton("空格 / 一聲", inputKey: "__space__")
         firstToneButton = space
         toolbar.addArrangedSubview(space)
-        let toneFree = makeButton("免調", inputKey: "__toneFree__")
-        toneFreeButton = toneFree
-        toolbar.addArrangedSubview(toneFree)
         let ret = makeButton("換行", inputKey: "__return__")
         toolbar.addArrangedSubview(ret)
         let backspace = makeButton("⌫", inputKey: "__backspace__")
@@ -266,7 +275,6 @@ final class KeyboardViewController: UIInputViewController {
         toolbar.addArrangedSubview(backspace)
         // Space is the most-used key on a phone; give it a wider target.
         NSLayoutConstraint.activate([
-            mode.widthAnchor.constraint(equalTo: toneFree.widthAnchor),
             mode.widthAnchor.constraint(equalTo: ret.widthAnchor),
             mode.widthAnchor.constraint(equalTo: backspace.widthAnchor),
             space.widthAnchor.constraint(equalTo: mode.widthAnchor, multiplier: 1.8),
@@ -887,11 +895,15 @@ final class KeyboardViewController: UIInputViewController {
         characterCandidateScrollView.isHidden = characterCandidates.isEmpty
         phraseCandidateScrollView.isHidden = phraseCandidates.isEmpty
         toneFreeButton?.setTitle(toneFreeMode ? "免調 ✓" : "免調", for: .normal)
+        toneFreeButton?.backgroundColor = toneFreeMode
+            ? UIColor.systemBlue.withAlphaComponent(0.18)
+            : UIColor.systemGray4
+        toneFreeButton?.setTitleColor(toneFreeMode ? .systemBlue : .label, for: .normal)
         let baseStatus = chineseMode
             ? composing.isEmpty
-                ? toneFreeMode ? "許氏免調  ·  就緒" : "許氏注音  ·  就緒"
+                ? "許氏注音  ·  就緒"
                 : toneFreeMode
-                    ? "許氏免調  ·  \(composing)  ·  \(candidates.count) 候選"
+                    ? "許氏注音  ·  \(composing)  ·  \(candidates.count) 候選"
                     : "許氏注音  ·  \(phoneticComposition())  ·  \(composing)  ·  \(candidates.count) 候選"
             : "英文字母  ·  中 / EN 切回許氏"
         statusLabel.text = awaitingCandidateConfirmation

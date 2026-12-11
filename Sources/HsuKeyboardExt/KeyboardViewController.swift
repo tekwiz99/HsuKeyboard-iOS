@@ -905,7 +905,7 @@ final class KeyboardViewController: UIInputViewController {
                 : toneFreeMode
                     ? "\(composing)  ·  \(candidates.count) 候選"
                     : "\(phoneticComposition())  ·  \(composing)  ·  \(candidates.count) 候選"
-            : "英文字母  ·  中 / EN 切回許氏"
+            : "EN"
         statusLabel.text = awaitingCandidateConfirmation
             ? "\(baseStatus)  ·  點候選或按空格確認"
             : baseStatus

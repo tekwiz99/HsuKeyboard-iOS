@@ -901,10 +901,10 @@ final class KeyboardViewController: UIInputViewController {
         toneFreeButton?.setTitleColor(toneFreeMode ? .systemBlue : .label, for: .normal)
         let baseStatus = chineseMode
             ? composing.isEmpty
-                ? "許氏注音  ·  就緒"
+                ? "就緒"
                 : toneFreeMode
-                    ? "許氏注音  ·  \(composing)  ·  \(candidates.count) 候選"
-                    : "許氏注音  ·  \(phoneticComposition())  ·  \(composing)  ·  \(candidates.count) 候選"
+                    ? "\(composing)  ·  \(candidates.count) 候選"
+                    : "\(phoneticComposition())  ·  \(composing)  ·  \(candidates.count) 候選"
             : "英文字母  ·  中 / EN 切回許氏"
         statusLabel.text = awaitingCandidateConfirmation
             ? "\(baseStatus)  ·  點候選或按空格確認"

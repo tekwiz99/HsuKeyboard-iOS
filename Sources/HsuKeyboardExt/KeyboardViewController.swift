@@ -33,6 +33,14 @@ final class KeyboardViewController: UIInputViewController {
     private var candidatePageCode = ""
     private var modeLongPressTriggered = false
     private var backspaceLongPressTriggered = false
+    private var letterLongPressTriggered = false
+    private var suppressCandidateTap = false
+    private var lastDeletedText = ""
+
+    private let longPressPunctuation: [Character: String] = [
+        "s": "，", "d": "。", "f": "？", "j": "！", "k": "、", "l": "；",
+        "a": "：", "e": "「", "u": "」", "i": "（", "o": "）",
+    ]
 
     private let statusLabel = UILabel()
     private let firstCandidateRow = UIStackView()
@@ -224,6 +232,8 @@ final class KeyboardViewController: UIInputViewController {
             rowStack.distribution = .fillEqually
             for ch in row {
                 let button = makeButton(String(ch))
+                button.addGestureRecognizer(UILongPressGestureRecognizer(
+                    target: self, action: #selector(letterLongPressed(_:))))
                   letterButtons[ch] = button
                 rowStack.addArrangedSubview(button)
             }
@@ -233,7 +243,7 @@ final class KeyboardViewController: UIInputViewController {
         let toolbar = UIStackView()
         toolbar.axis = .horizontal
         toolbar.spacing = 4
-        toolbar.distribution = .fillEqually
+        toolbar.distribution = .fill
         let mode = makeButton("中", inputKey: "__mode__")
         modeButton = mode
         // Short press switches Chinese/English; long press reaches the globe
@@ -254,6 +264,13 @@ final class KeyboardViewController: UIInputViewController {
         backspace.addGestureRecognizer(UILongPressGestureRecognizer(
             target: self, action: #selector(backspaceLongPressed(_:))))
         toolbar.addArrangedSubview(backspace)
+        // Space is the most-used key on a phone; give it a wider target.
+        NSLayoutConstraint.activate([
+            mode.widthAnchor.constraint(equalTo: toneFree.widthAnchor),
+            mode.widthAnchor.constraint(equalTo: ret.widthAnchor),
+            mode.widthAnchor.constraint(equalTo: backspace.widthAnchor),
+            space.widthAnchor.constraint(equalTo: mode.widthAnchor, multiplier: 1.8),
+        ])
         root.addArrangedSubview(toolbar)
     }
 
@@ -270,6 +287,10 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func configureCandidateRow(_ scrollView: UIScrollView, stack: UIStackView) {
+        // Swiping the row scrolls it; lifting on a candidate selects it.
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(candidateRowPanned(_:)))
+        pan.delegate = self
+        scrollView.addGestureRecognizer(pan)
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.heightAnchor.constraint(equalToConstant: 34).isActive = true
         scrollView.addSubview(stack)
@@ -498,6 +519,7 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func pendingContinuationTapped() {
         guard !pendingFull.isEmpty else { return }
+        lastDeletedText = ""
         textDocumentProxy.insertText(pendingFull)
         clearComposing()
     }
@@ -518,15 +540,53 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func backspaceLongPressed(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began else { return }
         backspaceLongPressTriggered = true
-        guard !composing.isEmpty else { return }
-        composing = ""
-        refresh()
+        if !composing.isEmpty {
+            composing = ""
+            refresh()
+        } else if !lastDeletedText.isEmpty {
+            // A small undo: long-press ⌫ with no composing restores the
+            // character deleted by the previous tap.
+            textDocumentProxy.insertText(lastDeletedText)
+            lastDeletedText = ""
+        }
+    }
+
+    @objc private func letterLongPressed(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began else { return }
+        guard let button = recognizer.view as? KeyboardButton,
+              let key = button.inputKey.first,
+              let symbol = longPressPunctuation[key] else { return }
+        letterLongPressTriggered = true
+        clearComposing()
+        textDocumentProxy.insertText(symbol)
+    }
+
+    @objc private func candidateRowPanned(_ pan: UIPanGestureRecognizer) {
+        guard pan.state == .ended, let scrollView = pan.view as? UIScrollView else { return }
+        let point = pan.location(in: scrollView)
+        guard let button = scrollView.hitTest(point, with: nil) as? KeyboardButton else { return }
+        let key = button.inputKey
+        guard key.hasPrefix("__candidate__") || key.hasPrefix("__following__") else { return }
+        handleInputKey(key)
+        suppressCandidateTap = true
     }
 
     // MARK: - Input handling
 
     @objc private func keyTapped(_ sender: UIButton) {
-        let key = (sender as? KeyboardButton)?.inputKey ?? ""
+        handleInputKey((sender as? KeyboardButton)?.inputKey ?? "")
+    }
+
+    private func handleInputKey(_ key: String) {
+        if letterLongPressTriggered && key.count == 1 {
+            letterLongPressTriggered = false
+            return
+        }
+        if suppressCandidateTap
+            && (key.hasPrefix("__candidate__") || key.hasPrefix("__following__")) {
+            suppressCandidateTap = false
+            return
+        }
         if key.hasPrefix("__candidate__") {
             let word = String(key.dropFirst("__candidate__".count))
             awaitingCandidateConfirmation = false
@@ -536,6 +596,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         if key.hasPrefix("__following__") {
             let word = String(key.dropFirst("__following__".count))
+            lastDeletedText = ""
             textDocumentProxy.insertText(word)
             lastCommittedText = ""
             lastCommittedCode = ""
@@ -591,6 +652,7 @@ final class KeyboardViewController: UIInputViewController {
                 awaitingCandidateConfirmation = false
                 refresh()
             } else {
+                lastDeletedText = textDocumentProxy.documentContextBeforeInput?.last.map(String.init) ?? ""
                 textDocumentProxy.deleteBackward()
                 lastCommittedText = ""
                 lastCommittedCode = ""
@@ -599,6 +661,7 @@ final class KeyboardViewController: UIInputViewController {
             handleSpace()
         case "__return__":
             clearComposing()
+            lastDeletedText = ""
             textDocumentProxy.insertText("\n")
         default:
             if chineseMode {
@@ -611,6 +674,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func handleChineseKey(_ key: String) {
         guard key.count == 1 else { return }
+        lastDeletedText = ""
 
         if toneFreeMode {
             handleToneFreeKey(key)
@@ -685,6 +749,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handleSpace() {
+        lastDeletedText = ""
         // Once candidates are visible, Space confirms the default candidate
         // rather than starting a new phrase code.
         if !candidates.isEmpty {
@@ -854,5 +919,16 @@ final class KeyboardViewController: UIInputViewController {
         updateSoundKeyAppearance(nextCharacters: nextCharacters)
         updateToneKeyAppearance(nextCharacters: nextCharacters)
         updateModeAppearance()
+    }
+}
+
+extension KeyboardViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        // Let the candidate scroll view keep scrolling while the pan recognizer
+        // also watches for a lift on a candidate.
+        return true
     }
 }

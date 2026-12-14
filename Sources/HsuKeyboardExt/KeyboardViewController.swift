@@ -595,6 +595,9 @@ final class KeyboardViewController: UIInputViewController {
             suppressCandidateTap = false
             return
         }
+        // Q is reserved in the Hsu layout: cycle the first few homophones of
+        // the character at the cursor instead of typing a Latin q.
+        if key == "q", chineseMode, cycleHomophone() { return }
         if key.hasPrefix("__candidate__") {
             let word = String(key.dropFirst("__candidate__".count))
             awaitingCandidateConfirmation = false
@@ -788,6 +791,33 @@ final class KeyboardViewController: UIInputViewController {
         if let first = candidates.first {
             commit(first, learn: learn)
         }
+    }
+
+    /// Cycles the first three same-sound candidates for the character at the
+    /// cursor. Requires that character to be the one this keyboard just
+    /// committed, so the Hsu code that produced it is known.
+    private func cycleHomophone() -> Bool {
+        guard composing.isEmpty,
+              lastCommittedText.count == 1,
+              let before = textDocumentProxy.documentContextBeforeInput,
+              before.last == lastCommittedText.first,
+              !lastCommittedCode.isEmpty else { return false }
+        let code = lastCommittedCode
+        let choices = toneFreeMode
+            ? engine.toneFreeCandidates(for: code)
+            : engine.candidates(for: code)
+        let firstThree = Array(choices.prefix(3))
+        guard firstThree.count > 1,
+              let index = firstThree.firstIndex(of: lastCommittedText) else { return false }
+        let next = firstThree[(index + 1) % firstThree.count]
+        let context = String(before.dropLast())
+        textDocumentProxy.deleteBackward()
+        languageModel.learn(selection: next, code: code, context: context)
+        textDocumentProxy.insertText(next)
+        lastCommittedText = next
+        lastDeletedText = ""
+        refresh()
+        return true
     }
 
     private func commit(_ word: String, learn: Bool = false) {

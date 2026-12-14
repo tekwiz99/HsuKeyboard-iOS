@@ -14,6 +14,7 @@ It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input
 - **Tone-free Hsu continuous typing** — tap **免調** to omit `s d f j` and Space tones. The keyboard segments valid Hsu sound shapes (for example, `ewli` can offer 「要來」); entering tones remains available to narrow the candidates.
 - **Instant phonetic feedback** — English QWERTY keycaps stay fixed while the composition line shows Bopomofo, Hsu code, tones, and valid next-key hints.
 - **Swipe to pick** — swipe a candidate row and lift on a word to select it; no precise tap needed.
+- **Q homophone switch** — the reserved `Q` key cycles the first three same-sound characters of the character at the cursor, without moving to the candidate row.
 - **Comfortable keys** — a wider Space key, long-press ⌫ to restore the last deletion (or clear composing), and long-press letter keys for `，。？！` punctuation.
 
 All candidate lookup and adaptive learning run on device. The learner stores only local candidate selections; it does not upload typed text or require Full Access.
@@ -109,6 +110,7 @@ This is an experimental prototype. Standard Hsu uses dictionary candidates plus 
 - **即時注音**：鍵帽固定為英文 QWERTY；上方同步顯示目前鍵碼的注音、原始鍵碼與候選數。
 - **選音與聲調提示**：可接續的英文鍵會反白；聲調 `˙`、`ˊ`、`ˇ`、`ˋ`、`ˉ` 顯示於上方組字列。
 - **滑動選字**：候選列可用手指左右滑，放開時選到手指下的字，不必精準點按。
+- **Q 鍵換同音字**：保留許氏的 Q 鍵，可直接輪替游標前一個字的前三個同音候選，不用移手去候選列。
 - **順手按鍵**：空格鍵加寬；長按 ⌫ 在沒有組字時復原上一次刪除、有組字時清空整段；長按字母鍵可直接輸入 `，。？！` 等標點。
 
 候選查詢與學習皆在裝置本機執行；只儲存選字與立即修正的統計，不會上傳已輸入的文字，也不需要開啟「完整取用」。

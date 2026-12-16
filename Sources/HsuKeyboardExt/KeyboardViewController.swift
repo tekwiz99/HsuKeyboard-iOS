@@ -6,6 +6,8 @@ private final class KeyboardButton: UIButton {
     /// colour again invalidates layout, so a keystroke that changes nothing
     /// about a key skips all of it.
     var appearanceSignature: String?
+    /// The volume picker wants its own click, not the outgoing one.
+    var soundFeedbackEnabled = true
 
     /// Visual press feedback plus the haptic/click. Only transform and alpha
     /// are touched here, so the highlighted key never conflicts with the
@@ -14,7 +16,11 @@ private final class KeyboardButton: UIButton {
         didSet {
             guard isHighlighted != oldValue else { return }
             if isHighlighted {
-                KeyFeedback.shared.keyDown()
+                if soundFeedbackEnabled {
+                    KeyFeedback.shared.keyDown()
+                } else {
+                    KeyFeedback.shared.hapticOnly()
+                }
             }
             UIView.animate(
                 withDuration: isHighlighted ? 0.05 : 0.12,
@@ -68,6 +74,9 @@ final class KeyboardViewController: UIInputViewController {
     /// Signature of the candidate rows currently on screen. Rebuilding them
     /// for an unchanged list only churns UIKit views.
     private var candidateRowSignature = ""
+    /// Compact key-volume picker, opened by long-pressing the status line.
+    private let keyVolumePanel = UIStackView()
+    private var keyVolumeButtons: [KeyboardButton] = []
 
     private let longPressPunctuation: [Character: String] = [
         "s": "，", "d": "。", "f": "？", "j": "！", "k": "、", "l": "；",
@@ -239,6 +248,9 @@ final class KeyboardViewController: UIInputViewController {
         let practiceTap = UITapGestureRecognizer(target: self, action: #selector(togglePracticeMode))
         practiceTap.numberOfTapsRequired = 2
         statusLabel.addGestureRecognizer(practiceTap)
+        // Long-press the same status line for the key-volume picker.
+        statusLabel.addGestureRecognizer(UILongPressGestureRecognizer(
+            target: self, action: #selector(toggleKeyVolumePanel(_:))))
 
         configureCandidateRow(characterCandidateScrollView, stack: characterCandidateStack)
         configureCandidateRow(phraseCandidateScrollView, stack: phraseCandidateStack)
@@ -314,6 +326,92 @@ final class KeyboardViewController: UIInputViewController {
             space.widthAnchor.constraint(equalTo: mode.widthAnchor, multiplier: 1.8),
         ])
         root.addArrangedSubview(toolbar)
+        buildKeyVolumePanel()
+    }
+
+    /// Floating volume strip over the toolbar. Keeping it out of the stack
+    /// means opening it never changes the keyboard height or the key sizes.
+    private func buildKeyVolumePanel() {
+        keyVolumePanel.axis = .horizontal
+        keyVolumePanel.spacing = 4
+        keyVolumePanel.distribution = .fillEqually
+        keyVolumePanel.isLayoutMarginsRelativeArrangement = true
+        keyVolumePanel.layoutMargins = UIEdgeInsets(top: 3, left: 4, bottom: 3, right: 4)
+        keyVolumePanel.backgroundColor = UIColor.systemGray5
+        keyVolumePanel.layer.cornerRadius = 6
+        keyVolumePanel.layer.borderWidth = 0.5
+        keyVolumePanel.layer.borderColor = UIColor.systemGray3.cgColor
+        keyVolumePanel.translatesAutoresizingMaskIntoConstraints = false
+        keyVolumePanel.isHidden = true
+        view.addSubview(keyVolumePanel)
+        NSLayoutConstraint.activate([
+            keyVolumePanel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
+            keyVolumePanel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+            keyVolumePanel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6),
+            keyVolumePanel.heightAnchor.constraint(equalToConstant: 40),
+        ])
+
+        let title = UILabel()
+        title.text = "音量"
+        title.font = .systemFont(ofSize: 12)
+        title.textColor = .secondaryLabel
+        title.textAlignment = .center
+        title.adjustsFontSizeToFitWidth = true
+        title.minimumScaleFactor = 0.7
+        keyVolumePanel.addArrangedSubview(title)
+
+        for level in KeyFeedback.ClickVolume.allCases {
+            let button = KeyboardButton(type: .system)
+            button.inputKey = "__keyVolume\(level.rawValue)__"
+            button.setTitle(level.title, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 14)
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.titleLabel?.minimumScaleFactor = 0.7
+            button.backgroundColor = UIColor.systemBackground
+            button.layer.cornerRadius = 5
+            // The picker previews its own level on release instead of playing
+            // the outgoing click on touch down.
+            button.soundFeedbackEnabled = false
+            button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
+            keyVolumeButtons.append(button)
+            keyVolumePanel.addArrangedSubview(button)
+        }
+
+        let done = KeyboardButton(type: .system)
+        done.inputKey = "__keyVolumeDone__"
+        done.setTitle("完成", for: .normal)
+        done.titleLabel?.font = .systemFont(ofSize: 14)
+        done.backgroundColor = UIColor.systemBackground
+        done.layer.cornerRadius = 5
+        done.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
+        keyVolumePanel.addArrangedSubview(done)
+
+        refreshKeyVolumeButtons()
+    }
+
+    private func refreshKeyVolumeButtons() {
+        let current = KeyFeedback.shared.volume
+        for (index, button) in keyVolumeButtons.enumerated() {
+            guard let level = KeyFeedback.ClickVolume(rawValue: index) else { continue }
+            let isSelected = level == current
+            button.backgroundColor = isSelected
+                ? UIColor.systemBlue.withAlphaComponent(0.18)
+                : UIColor.systemBackground
+            button.setTitleColor(isSelected ? .systemBlue : .label, for: .normal)
+        }
+    }
+
+    @objc private func toggleKeyVolumePanel(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began else { return }
+        keyVolumePanel.isHidden.toggle()
+        if !keyVolumePanel.isHidden {
+            refreshKeyVolumeButtons()
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        keyVolumePanel.isHidden = true
     }
 
     private func makeButton(_ title: String, inputKey: String? = nil) -> KeyboardButton {
@@ -658,6 +756,10 @@ final class KeyboardViewController: UIInputViewController {
             suppressCandidateTap = false
             return
         }
+        if key.hasPrefix("__keyVolume") {
+            handleKeyVolumeKey(key)
+            return
+        }
         // Q is reserved in the Hsu layout: cycle the first few homophones of
         // the character at the cursor instead of typing a Latin q.
         if key == "q", chineseMode, cycleHomophone() { return }
@@ -745,6 +847,22 @@ final class KeyboardViewController: UIInputViewController {
                 insertTextIntoDocument(key)
             }
         }
+    }
+
+    private func handleKeyVolumeKey(_ key: String) {
+        if key == "__keyVolumeDone__" {
+            keyVolumePanel.isHidden = true
+            return
+        }
+        let raw = key.dropFirst("__keyVolume".count).dropLast(2)
+        guard let value = Int(raw), let level = KeyFeedback.ClickVolume(rawValue: value) else {
+            return
+        }
+        KeyFeedback.shared.volume = level
+        refreshKeyVolumeButtons()
+        // Hear the chosen level immediately; the strip stays open so the
+        // neighbouring levels can be compared.
+        KeyFeedback.shared.previewClick()
     }
 
     private func handleChineseKey(_ key: String) {

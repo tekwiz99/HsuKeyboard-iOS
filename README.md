@@ -16,7 +16,7 @@ It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input
 - **Swipe to pick** — swipe a candidate row and lift on a word to select it; no precise tap needed.
 - **Q homophone switch** — the reserved `Q` key cycles the first three same-sound characters of the character at the cursor, without moving to the candidate row.
 - **Comfortable keys** — a wider Space key, long-press ⌫ to restore the last deletion (or clear composing), and long-press letter keys for `，。？！` punctuation.
-- **Press feedback** — every key shrinks slightly while held, and plays a short click with a light haptic. The visual part needs no permission; iOS only allows key sounds and haptics in a keyboard extension that has Full Access.
+- **Press feedback** — every key shrinks slightly while held, and plays a short click with a light haptic. The visual part needs no permission; iOS only allows key sounds and haptics in a keyboard extension that has Full Access. Long-press the status line (「就緒」) to open a five-step volume strip: 靜音 / 小 / 中 / 大 / 最大 (default 中).
 
 All candidate lookup and adaptive learning run on device. The learner stores only local candidate selections; it does not upload typed text or require Full Access. Full Access is requested only so the keyboard may play its click and haptic; typing itself never uses the network or the shared container.
 
@@ -114,7 +114,7 @@ This is an experimental prototype. Standard Hsu uses dictionary candidates plus 
 - **滑動選字**：候選列可用手指左右滑，放開時選到手指下的字，不必精準點按。
 - **Q 鍵換同音字**：保留許氏的 Q 鍵，可直接輪替游標前一個字的前三個同音候選，不用移手去候選列。
 - **順手按鍵**：空格鍵加寬；長按 ⌫ 在沒有組字時復原上一次刪除、有組字時清空整段；長按字母鍵可直接輸入 `，。？！` 等標點。
-- **按鍵回饋**：按下時按鍵會微微縮小，並播放短促的按鍵音與輕震動。縮小動畫不需任何權限；iOS 只允許已開啟「完整取用」的鍵盤擴充套件播放按鍵音與震動。
+- **按鍵回饋**：按下時按鍵會微微縮小，並播放短促的按鍵音與輕震動。縮小動畫不需任何權限；iOS 只允許已開啟「完整取用」的鍵盤擴充套件播放按鍵音與震動。長按狀態列（「就緒」）可開啟五段音量列：靜音 / 小 / 中 / 大 / 最大（預設中）。
 
 候選查詢與學習皆在裝置本機執行；只儲存選字與立即修正的統計，不會上傳已輸入的文字。「完整取用」只用於播放按鍵音與震動，打字本身不會連網，也不會存取共享容器。
 

@@ -6,6 +6,28 @@ private final class KeyboardButton: UIButton {
     /// colour again invalidates layout, so a keystroke that changes nothing
     /// about a key skips all of it.
     var appearanceSignature: String?
+
+    /// Visual press feedback plus the haptic/click. Only transform and alpha
+    /// are touched here, so the highlighted key never conflicts with the
+    /// cached background colours set by the appearance pass.
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            if isHighlighted {
+                KeyFeedback.shared.keyDown()
+            }
+            UIView.animate(
+                withDuration: isHighlighted ? 0.05 : 0.12,
+                delay: 0,
+                options: [.beginFromCurrentState, .allowUserInteraction]
+            ) {
+                self.transform = self.isHighlighted
+                    ? CGAffineTransform(scaleX: 0.94, y: 0.94)
+                    : .identity
+                self.alpha = self.isHighlighted ? 0.8 : 1
+            }
+        }
+    }
 }
 
 /// A Custom Keyboard implementing the Hsu (許氏) Bopomofo layout.
@@ -60,8 +82,8 @@ final class KeyboardViewController: UIInputViewController {
     private let phraseCandidateStack = UIStackView()
     private let followingCandidateScrollView = UIScrollView()
     private let followingCandidateStack = UIStackView()
-    private let continuationButton: UIButton = {
-        let button = UIButton(type: .system)
+    private let continuationButton: KeyboardButton = {
+        let button = KeyboardButton(type: .system)
         button.titleLabel?.font = .systemFont(ofSize: 14)
         button.setTitleColor(.systemBlue, for: .normal)
         button.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.10)
@@ -175,6 +197,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         buildUI()
+        KeyFeedback.shared.prepare()
         refresh()
         // Parse the dictionary off the main thread; the keyboard can appear
         // and show its keys at once. Keys typed during the load are kept in

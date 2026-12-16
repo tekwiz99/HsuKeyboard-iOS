@@ -16,8 +16,9 @@ It keeps the familiar QWERTY/許氏 key codes while adding mobile-oriented input
 - **Swipe to pick** — swipe a candidate row and lift on a word to select it; no precise tap needed.
 - **Q homophone switch** — the reserved `Q` key cycles the first three same-sound characters of the character at the cursor, without moving to the candidate row.
 - **Comfortable keys** — a wider Space key, long-press ⌫ to restore the last deletion (or clear composing), and long-press letter keys for `，。？！` punctuation.
+- **Press feedback** — every key shrinks slightly while held, and plays a short click with a light haptic. The visual part needs no permission; iOS only allows key sounds and haptics in a keyboard extension that has Full Access.
 
-All candidate lookup and adaptive learning run on device. The learner stores only local candidate selections; it does not upload typed text or require Full Access.
+All candidate lookup and adaptive learning run on device. The learner stores only local candidate selections; it does not upload typed text or require Full Access. Full Access is requested only so the keyboard may play its click and haptic; typing itself never uses the network or the shared container.
 
 ## Pretrained phrase ranking / 預訓練詞組排序
 
@@ -76,13 +77,14 @@ Requirements: Swift toolchain, `xtool`, a signing-capable Apple development setu
 xtool dev run --usb
 ```
 
-After installation, enable **許氏鍵盤** in **Settings → General → Keyboard → Keyboards → Add New Keyboard**. Trust the development certificate in **Settings → General → VPN & Device Management** if iOS requests it.
+After installation, enable **許氏鍵盤** in **Settings → General → Keyboard → Keyboards → Add New Keyboard**. Trust the development certificate in **Settings → General → VPN & Device Management** if iOS requests it. To hear key clicks and feel the haptic, also turn on **Allow Full Access** for 許氏鍵盤; typing works without it.
 
 ## Project layout
 
 - `Sources/HsuKeyboardExt/KeyboardViewController.swift` — keyboard UI and composition flow.
 - `Sources/HsuKeyboardExt/HsuEngine.swift` — Hsu code lookup and phrase completion.
 - `Sources/HsuKeyboardExt/HsuLanguageModel.swift` — local adaptive n-gram ranking.
+- `Sources/HsuKeyboardExt/KeyFeedback.swift` — press animation, haptic and key click.
 - `Sources/HsuKeyboardExt/HsuPhraseLanguageModel.swift` — local pretrained phrase scorer for tone-free Hsu.
 - `Sources/HsuKeyboardExt/Resources/hsu-phrase-lm.json` — generated Traditional-Chinese phrase ranking table.
 - `Sources/HsuKeyboardExt/hsu-dict.json` — candidate dictionary.
@@ -112,8 +114,11 @@ This is an experimental prototype. Standard Hsu uses dictionary candidates plus 
 - **滑動選字**：候選列可用手指左右滑，放開時選到手指下的字，不必精準點按。
 - **Q 鍵換同音字**：保留許氏的 Q 鍵，可直接輪替游標前一個字的前三個同音候選，不用移手去候選列。
 - **順手按鍵**：空格鍵加寬；長按 ⌫ 在沒有組字時復原上一次刪除、有組字時清空整段；長按字母鍵可直接輸入 `，。？！` 等標點。
+- **按鍵回饋**：按下時按鍵會微微縮小，並播放短促的按鍵音與輕震動。縮小動畫不需任何權限；iOS 只允許已開啟「完整取用」的鍵盤擴充套件播放按鍵音與震動。
 
-候選查詢與學習皆在裝置本機執行；只儲存選字與立即修正的統計，不會上傳已輸入的文字，也不需要開啟「完整取用」。
+候選查詢與學習皆在裝置本機執行；只儲存選字與立即修正的統計，不會上傳已輸入的文字。「完整取用」只用於播放按鍵音與震動，打字本身不會連網，也不會存取共享容器。
+
+安裝後若聽不到按鍵音、也沒有震動，請到 **設定 → 一般 → 鍵盤 → 鍵盤 → 許氏鍵盤** 開啟 **允許完整取用**。
 
 ### 建置與安裝
 

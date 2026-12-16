@@ -24,6 +24,7 @@ let package = Package(
             resources: [
                 .process("hsu-dict.json"),
                 .process("Resources/hsu-phrase-lm.json"),
+                .process("Resources/key-click.wav"),
             ]
         ),
     ]

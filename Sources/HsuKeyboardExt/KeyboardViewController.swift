@@ -2,6 +2,10 @@ import UIKit
 
 private final class KeyboardButton: UIButton {
     var inputKey = ""
+    /// Last appearance that was applied to this key. Setting a title, font or
+    /// colour again invalidates layout, so a keystroke that changes nothing
+    /// about a key skips all of it.
+    var appearanceSignature: String?
 }
 
 /// A Custom Keyboard implementing the Hsu (許氏) Bopomofo layout.
@@ -36,6 +40,12 @@ final class KeyboardViewController: UIInputViewController {
     private var letterLongPressTriggered = false
     private var suppressCandidateTap = false
     private var lastDeletedText = ""
+    /// Cache for `documentContextBeforeInput`. Every read crosses into the
+    /// host app, so reading it on each keystroke added a visible pause.
+    private var documentContextCache: (value: String?, date: Date)?
+    /// Signature of the candidate rows currently on screen. Rebuilding them
+    /// for an unchanged list only churns UIKit views.
+    private var candidateRowSignature = ""
 
     private let longPressPunctuation: [Character: String] = [
         "s": "，", "d": "。", "f": "？", "j": "！", "k": "、", "l": "；",
@@ -166,13 +176,14 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidLoad()
         buildUI()
         refresh()
-        // The first key must remain a lookup, not an index-building pause.
-        // Deferring lets UIKit present the keyboard before preparing the
-        // optional 免調 index on this same, single-threaded controller.
-        DispatchQueue.main.async { [weak self] in
-            self?.engine.prepareToneFreeIndex()
-            self?.engine.prepareToneFreePhraseLanguageModel()
+        // Parse the dictionary off the main thread; the keyboard can appear
+        // and show its keys at once. Keys typed during the load are kept in
+        // `composing` and resolved as soon as the tables are installed.
+        engine.load { [weak self] in
+            guard let self else { return }
+            self.refresh()
         }
+        engine.prepareToneFreePhraseLanguageModel()
     }
 
     // MARK: - UI
@@ -329,6 +340,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func rebuildCandidates() {
+        let signature = candidateRowSignature(for: composing)
+        guard signature != candidateRowSignature else { return }
+        candidateRowSignature = signature
         rebuildCandidateRow(
             stack: characterCandidateStack,
             words: characterCandidates,
@@ -345,6 +359,22 @@ final class KeyboardViewController: UIInputViewController {
             nextKey: "__nextPhrases__",
             emptyText: nil
         )
+        // `rebuildCandidateRow` clamps an out-of-range page, so store the
+        // signature of what is actually on screen.
+        candidateRowSignature = candidateRowSignature(for: composing)
+    }
+
+    /// Everything that determines the two candidate rows. The empty-state text
+    /// depends on the composition and on whether a phrase row exists.
+    private func candidateRowSignature(for code: String) -> String {
+        let emptyText = code.isEmpty || !phraseCandidates.isEmpty ? "" : "無候選  \(code)"
+        return [
+            String(characterCandidatePage),
+            characterCandidates.joined(separator: "\u{1F}"),
+            String(phraseCandidatePage),
+            phraseCandidates.joined(separator: "\u{1F}"),
+            emptyText,
+        ].joined(separator: "\u{1E}")
     }
 
     private func rebuildFollowingRow() {
@@ -410,9 +440,13 @@ final class KeyboardViewController: UIInputViewController {
         for key in toneMarks.keys {
             guard let button = letterButtons[key] else { continue }
             let available = isChoosingTone && nextCharacters.contains(key)
+            let signature = "tone|\(isChoosingTone ? 1 : 0)|\(available ? 1 : 0)"
+            guard button.appearanceSignature != signature else { continue }
+            button.appearanceSignature = signature
             // Hsu is learned by key position, so the keyboard always keeps
             // its English QWERTY legends. The composition line above is the
             // live phonetic feedback instead of replacing keycaps.
+            button.setAttributedTitle(nil, for: .normal)
             button.setTitle(String(key), for: .normal)
             button.titleLabel?.numberOfLines = 1
             button.titleLabel?.textAlignment = .center
@@ -443,6 +477,10 @@ final class KeyboardViewController: UIInputViewController {
             }
             let reading = available ? bopomofoLabel(for: key, code: composing) : usedReading
             let color: UIColor = available ? .systemBlue : (usedReading != nil ? .secondaryLabel : .label)
+            let signature = "letter|\(isChoosingTone ? 1 : 0)|\(available ? 1 : 0)"
+                + "|\(usedReading == nil ? 0 : 1)|\(practiceMode ? reading ?? "-" : "-")"
+            guard button.appearanceSignature != signature else { continue }
+            button.appearanceSignature = signature
             button.backgroundColor = available
                 ? UIColor.systemBlue.withAlphaComponent(0.16)
                 : UIColor.systemBackground
@@ -495,16 +533,18 @@ final class KeyboardViewController: UIInputViewController {
 
         for (key, button) in letterButtons {
             let isAvailable = nextCharacters.contains(key)
+            let active = isChoosingSound && isAvailable
+            let signature = "sound|\(active ? 1 : 0)|\(practiceMode ? 1 : 0)"
+            guard button.appearanceSignature != signature else { continue }
+            button.appearanceSignature = signature
+            button.setAttributedTitle(nil, for: .normal)
             button.setTitle(String(key), for: .normal)
             button.titleLabel?.numberOfLines = 1
             button.titleLabel?.textAlignment = .center
             button.titleLabel?.font = .systemFont(ofSize: 17)
             button.isEnabled = true
-            button.setTitleColor(
-                isChoosingSound && isAvailable ? .systemBlue : .label,
-                for: .normal
-            )
-            button.backgroundColor = isChoosingSound && isAvailable
+            button.setTitleColor(active ? .systemBlue : .label, for: .normal)
+            button.backgroundColor = active
                 ? UIColor.systemYellow.withAlphaComponent(0.15)
                 : UIColor.systemBackground
         }
@@ -528,7 +568,7 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func pendingContinuationTapped() {
         guard !pendingFull.isEmpty else { return }
         lastDeletedText = ""
-        textDocumentProxy.insertText(pendingFull)
+        insertTextIntoDocument(pendingFull)
         clearComposing()
     }
 
@@ -554,7 +594,7 @@ final class KeyboardViewController: UIInputViewController {
         } else if !lastDeletedText.isEmpty {
             // A small undo: long-press ⌫ with no composing restores the
             // character deleted by the previous tap.
-            textDocumentProxy.insertText(lastDeletedText)
+            insertTextIntoDocument(lastDeletedText)
             lastDeletedText = ""
         }
     }
@@ -566,7 +606,7 @@ final class KeyboardViewController: UIInputViewController {
               let symbol = longPressPunctuation[key] else { return }
         letterLongPressTriggered = true
         clearComposing()
-        textDocumentProxy.insertText(symbol)
+        insertTextIntoDocument(symbol)
     }
 
     @objc private func candidateRowPanned(_ pan: UIPanGestureRecognizer) {
@@ -608,7 +648,7 @@ final class KeyboardViewController: UIInputViewController {
         if key.hasPrefix("__following__") {
             let word = String(key.dropFirst("__following__".count))
             lastDeletedText = ""
-            textDocumentProxy.insertText(word)
+            insertTextIntoDocument(word)
             lastCommittedText = ""
             lastCommittedCode = ""
             followingCandidates = []
@@ -630,7 +670,8 @@ final class KeyboardViewController: UIInputViewController {
             clearComposing()
             if toneFreeMode {
                 DispatchQueue.main.async { [weak self] in
-                    self?.engine.prepareToneFreePhraseLanguageModel()
+                    guard let self, self.engine.isLoaded else { return }
+                    self.engine.prepareToneFreePhraseLanguageModel()
                 }
             }
         case "__mode__":
@@ -664,7 +705,7 @@ final class KeyboardViewController: UIInputViewController {
                 refresh()
             } else {
                 lastDeletedText = textDocumentProxy.documentContextBeforeInput?.last.map(String.init) ?? ""
-                textDocumentProxy.deleteBackward()
+                deleteBackwardInDocument()
                 lastCommittedText = ""
                 lastCommittedCode = ""
             }
@@ -673,12 +714,12 @@ final class KeyboardViewController: UIInputViewController {
         case "__return__":
             clearComposing()
             lastDeletedText = ""
-            textDocumentProxy.insertText("\n")
+            insertTextIntoDocument("\n")
         default:
             if chineseMode {
                 handleChineseKey(key)
             } else {
-                textDocumentProxy.insertText(key)
+                insertTextIntoDocument(key)
             }
         }
     }
@@ -686,6 +727,15 @@ final class KeyboardViewController: UIInputViewController {
     private func handleChineseKey(_ key: String) {
         guard key.count == 1 else { return }
         lastDeletedText = ""
+
+        // The dictionary is parsed in the background at appearance. Keep keys
+        // in the composing buffer until it is ready instead of typing Latin or
+        // committing an empty candidate.
+        if !engine.isLoaded {
+            composing += key
+            refresh()
+            return
+        }
 
         if toneFreeMode {
             handleToneFreeKey(key)
@@ -714,14 +764,14 @@ final class KeyboardViewController: UIInputViewController {
             composing = nextCode
             refresh()
         } else if composing.isEmpty {
-            textDocumentProxy.insertText(key)
+            insertTextIntoDocument(key)
         } else if engine.hasPrefix(for: key) {
             commitFirst()
             composing = key
             refresh()
         } else {
             commitFirst()
-            textDocumentProxy.insertText(key)
+            insertTextIntoDocument(key)
             clearComposing()
         }
     }
@@ -747,20 +797,29 @@ final class KeyboardViewController: UIInputViewController {
             composing = nextCode
             refresh()
         } else if composing.isEmpty {
-            textDocumentProxy.insertText(key)
+            insertTextIntoDocument(key)
         } else if engine.hasToneFreePrefix(for: key) {
             commitFirst()
             composing = key
             refresh()
         } else {
             commitFirst()
-            textDocumentProxy.insertText(key)
+            insertTextIntoDocument(key)
             clearComposing()
         }
     }
 
     private func handleSpace() {
         lastDeletedText = ""
+        if !engine.isLoaded {
+            if composing.isEmpty {
+                insertTextIntoDocument(" ")
+            } else {
+                composing += "_"
+                refresh()
+            }
+            return
+        }
         // Once candidates are visible, Space confirms the default candidate
         // rather than starting a new phrase code.
         if !candidates.isEmpty {
@@ -771,7 +830,7 @@ final class KeyboardViewController: UIInputViewController {
         }
 
         if toneFreeMode {
-            textDocumentProxy.insertText(" ")
+            insertTextIntoDocument(" ")
             clearComposing()
             return
         }
@@ -782,7 +841,7 @@ final class KeyboardViewController: UIInputViewController {
             refresh()
         } else {
             commitFirst()
-            textDocumentProxy.insertText(" ")
+            insertTextIntoDocument(" ")
             clearComposing()
         }
     }
@@ -798,6 +857,7 @@ final class KeyboardViewController: UIInputViewController {
     /// committed, so the Hsu code that produced it is known.
     private func cycleHomophone() -> Bool {
         guard composing.isEmpty,
+              engine.isLoaded,
               lastCommittedText.count == 1,
               let before = textDocumentProxy.documentContextBeforeInput,
               before.last == lastCommittedText.first,
@@ -811,13 +871,42 @@ final class KeyboardViewController: UIInputViewController {
               let index = firstThree.firstIndex(of: lastCommittedText) else { return false }
         let next = firstThree[(index + 1) % firstThree.count]
         let context = String(before.dropLast())
-        textDocumentProxy.deleteBackward()
+        deleteBackwardInDocument()
         languageModel.learn(selection: next, code: code, context: context)
-        textDocumentProxy.insertText(next)
+        insertTextIntoDocument(next)
         lastCommittedText = next
         lastDeletedText = ""
         refresh()
         return true
+    }
+
+    /// Sends text to the host app and forgets the cached document context,
+    /// which is now stale.
+    private func insertTextIntoDocument(_ text: String) {
+        textDocumentProxy.insertText(text)
+        documentContextCache = nil
+    }
+
+    private func deleteBackwardInDocument() {
+        textDocumentProxy.deleteBackward()
+        documentContextCache = nil
+    }
+
+    /// Host-document text before the cursor.
+    ///
+    /// `documentContextBeforeInput` is an inter-process call; reading it on
+    /// every keystroke made typing feel laggy. The value only changes when the
+    /// document changes, so it is cached and dropped by our own edits. It is
+    /// also re-read after two seconds, which covers cursor moves made in the
+    /// host app without the keyboard being told.
+    private func documentContext() -> String? {
+        if let cache = documentContextCache,
+           Date().timeIntervalSince(cache.date) < 2 {
+            return cache.value
+        }
+        let value = textDocumentProxy.documentContextBeforeInput
+        documentContextCache = (value, Date())
+        return value
     }
 
     private func commit(_ word: String, learn: Bool = false) {
@@ -827,10 +916,10 @@ final class KeyboardViewController: UIInputViewController {
             languageModel.learn(
                 selection: word,
                 code: composing,
-                context: textDocumentProxy.documentContextBeforeInput
+                context: documentContext()
             )
         }
-        textDocumentProxy.insertText(word)
+        insertTextIntoDocument(word)
     }
 
     private func clearComposing() {
@@ -882,7 +971,7 @@ final class KeyboardViewController: UIInputViewController {
             guard !exactCandidates.contains(candidate), !results.contains(candidate) else { return }
             results.append(candidate)
         }
-        let context = textDocumentProxy.documentContextBeforeInput
+        let context = documentContext()
         characterCandidates = languageModel.rank(
             exactCandidates,
             code: composing,
@@ -899,22 +988,25 @@ final class KeyboardViewController: UIInputViewController {
         pendingHint = ""
         pendingFull = ""
         if chineseMode && !composing.isEmpty {
-            // In 注音 mode the exact code may not have a phrase entry, so also
+            // In 注音 mode the exact code usually has no phrase entry, so also
             // try the tone-free surface (jen_jen_ -> jenjen -> 斤斤 -> 計較).
+            // Both indexes are built in the background at appearance, so this
+            // does not stall a keystroke.
             var hintSources = characterCandidates + phraseCandidates
             if !toneFreeMode {
                 hintSources += engine.mobileToneFreePhraseCandidates(startingWith: composing)
                 hintSources += engine.toneFreeCandidates(for: composing)
             }
             var seen: Set<String> = []
-            for candidate in hintSources where seen.insert(candidate).inserted {
-                guard candidate.count > 1,
-                      let next = engine.followingWords(after: composing, text: candidate, limit: 1).first else {
-                    continue
-                }
-                pendingHint = "\(candidate) → \(next)"
-                pendingFull = candidate + next
-                break
+            let hintCandidates = hintSources
+                .filter { $0.count > 1 && seen.insert($0).inserted }
+                .prefix(8)
+            if let hint = engine.firstFollowingHint(
+                after: composing,
+                candidates: Array(hintCandidates)
+            ) {
+                pendingHint = "\(hint.candidate) → \(hint.next)"
+                pendingFull = hint.candidate + hint.next
             }
         }
         continuationButton.setTitle(pendingHint, for: .normal)

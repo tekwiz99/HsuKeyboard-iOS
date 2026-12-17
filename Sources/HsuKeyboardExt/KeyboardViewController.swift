@@ -74,9 +74,34 @@ final class KeyboardViewController: UIInputViewController {
     /// Signature of the candidate rows currently on screen. Rebuilding them
     /// for an unchanged list only churns UIKit views.
     private var candidateRowSignature = ""
-    /// Compact key-volume picker, opened by long-pressing the status line.
+    /// Compact settings strip (click volume and key height), opened by
+    /// long-pressing the status line.
     private let keyVolumePanel = UIStackView()
     private var keyVolumeButtons: [KeyboardButton] = []
+    private var keyHeightButtons: [KeyboardButton] = []
+    /// Height constraints and buttons of the main keys (letters and toolbar),
+    /// kept so the key-height picker can resize them in place.
+    private var keyHeightConstraints: [NSLayoutConstraint] = []
+    private var mainKeyButtons: [KeyboardButton] = []
+
+    /// Key heights offered by the picker, in points.
+    private enum KeyHeight: Int, CaseIterable {
+        case compact = 38
+        case standard = 42
+        case large = 46
+        case extraLarge = 50
+
+        var title: String {
+            switch self {
+            case .compact: return "小"
+            case .standard: return "中"
+            case .large: return "大"
+            case .extraLarge: return "特大"
+            }
+        }
+    }
+
+    private let keyHeightKey = "HsuKeyboard.keyHeight"
 
     private let longPressPunctuation: [Character: String] = [
         "s": "，", "d": "。", "f": "？", "j": "！", "k": "、", "l": "；",
@@ -205,7 +230,11 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Let the input view follow the key-height setting instead of using
+        // the system's fixed extension height.
+        (view as? UIInputView)?.allowsSelfSizing = true
         buildUI()
+        applyKeyHeight(keyHeight, animated: false)
         KeyFeedback.shared.prepare()
         refresh()
         // Parse the dictionary off the main thread; the keyboard can appear
@@ -329,10 +358,11 @@ final class KeyboardViewController: UIInputViewController {
         buildKeyVolumePanel()
     }
 
-    /// Floating volume strip over the toolbar. Keeping it out of the stack
-    /// means opening it never changes the keyboard height or the key sizes.
+    /// Floating settings strip over the toolbar: click volume and key height.
+    /// Keeping it out of the stack means opening it never changes the keyboard
+    /// height or the key sizes by itself.
     private func buildKeyVolumePanel() {
-        keyVolumePanel.axis = .horizontal
+        keyVolumePanel.axis = .vertical
         keyVolumePanel.spacing = 4
         keyVolumePanel.distribution = .fillEqually
         keyVolumePanel.isLayoutMarginsRelativeArrangement = true
@@ -348,45 +378,76 @@ final class KeyboardViewController: UIInputViewController {
             keyVolumePanel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
             keyVolumePanel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
             keyVolumePanel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6),
-            keyVolumePanel.heightAnchor.constraint(equalToConstant: 40),
+            keyVolumePanel.heightAnchor.constraint(equalToConstant: 76),
         ])
 
-        let title = UILabel()
-        title.text = "音量"
-        title.font = .systemFont(ofSize: 12)
-        title.textColor = .secondaryLabel
-        title.textAlignment = .center
-        title.adjustsFontSizeToFitWidth = true
-        title.minimumScaleFactor = 0.7
-        keyVolumePanel.addArrangedSubview(title)
+        let (volumeRow, volumeButtons) = makePanelRow(
+            title: "音量",
+            items: KeyFeedback.ClickVolume.allCases.map { ($0.title, "__keyVolume\($0.rawValue)__") }
+        )
+        // The picker previews its own level on release instead of playing
+        // the outgoing click on touch down.
+        for button in volumeButtons {
+            button.soundFeedbackEnabled = false
+        }
+        keyVolumeButtons = volumeButtons
+        let done = KeyboardButton(type: .system)
+        done.inputKey = "__keyVolumeDone__"
+        done.setTitle("完成", for: .normal)
+        done.titleLabel?.font = .systemFont(ofSize: 14)
+        done.titleLabel?.adjustsFontSizeToFitWidth = true
+        done.titleLabel?.minimumScaleFactor = 0.7
+        done.backgroundColor = UIColor.systemBackground
+        done.layer.cornerRadius = 5
+        done.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
+        volumeRow.addArrangedSubview(done)
+        keyVolumePanel.addArrangedSubview(volumeRow)
 
-        for level in KeyFeedback.ClickVolume.allCases {
+        let (heightRow, heightButtons) = makePanelRow(
+            title: "高度",
+            items: KeyHeight.allCases.map { ($0.title, "__keyHeight\($0.rawValue)__") }
+        )
+        keyHeightButtons = heightButtons
+        keyVolumePanel.addArrangedSubview(heightRow)
+
+        refreshKeyVolumeButtons()
+        refreshKeyHeightButtons()
+    }
+
+    /// One row of the settings strip: a small caption plus equal-width keys.
+    private func makePanelRow(
+        title: String,
+        items: [(title: String, key: String)]
+    ) -> (UIStackView, [KeyboardButton]) {
+        let row = UIStackView()
+        row.axis = .horizontal
+        row.spacing = 4
+        row.distribution = .fillEqually
+
+        let label = UILabel()
+        label.text = title
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = .secondaryLabel
+        label.textAlignment = .center
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.7
+        row.addArrangedSubview(label)
+
+        var buttons: [KeyboardButton] = []
+        for item in items {
             let button = KeyboardButton(type: .system)
-            button.inputKey = "__keyVolume\(level.rawValue)__"
-            button.setTitle(level.title, for: .normal)
+            button.inputKey = item.key
+            button.setTitle(item.title, for: .normal)
             button.titleLabel?.font = .systemFont(ofSize: 14)
             button.titleLabel?.adjustsFontSizeToFitWidth = true
             button.titleLabel?.minimumScaleFactor = 0.7
             button.backgroundColor = UIColor.systemBackground
             button.layer.cornerRadius = 5
-            // The picker previews its own level on release instead of playing
-            // the outgoing click on touch down.
-            button.soundFeedbackEnabled = false
             button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
-            keyVolumeButtons.append(button)
-            keyVolumePanel.addArrangedSubview(button)
+            row.addArrangedSubview(button)
+            buttons.append(button)
         }
-
-        let done = KeyboardButton(type: .system)
-        done.inputKey = "__keyVolumeDone__"
-        done.setTitle("完成", for: .normal)
-        done.titleLabel?.font = .systemFont(ofSize: 14)
-        done.backgroundColor = UIColor.systemBackground
-        done.layer.cornerRadius = 5
-        done.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
-        keyVolumePanel.addArrangedSubview(done)
-
-        refreshKeyVolumeButtons()
+        return (row, buttons)
     }
 
     private func refreshKeyVolumeButtons() {
@@ -401,17 +462,65 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private func refreshKeyHeightButtons() {
+        let current = keyHeight
+        for button in keyHeightButtons {
+            guard let value = Int(
+                button.inputKey.dropFirst("__keyHeight".count).dropLast(2)
+            ), let option = KeyHeight(rawValue: value) else { continue }
+            let isSelected = option == current
+            button.backgroundColor = isSelected
+                ? UIColor.systemBlue.withAlphaComponent(0.18)
+                : UIColor.systemBackground
+            button.setTitleColor(isSelected ? .systemBlue : .label, for: .normal)
+        }
+    }
+
     @objc private func toggleKeyVolumePanel(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began else { return }
         keyVolumePanel.isHidden.toggle()
         if !keyVolumePanel.isHidden {
             refreshKeyVolumeButtons()
+            refreshKeyHeightButtons()
         }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         keyVolumePanel.isHidden = true
+    }
+
+    private var keyHeight: KeyHeight {
+        get {
+            guard let stored = UserDefaults.standard.object(forKey: keyHeightKey) as? Int,
+                  let height = KeyHeight(rawValue: stored) else {
+                return .standard
+            }
+            return height
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: keyHeightKey) }
+    }
+
+    /// Resizes the letter and toolbar keys. The keyboard extension is allowed
+    /// to self-size, so the whole keyboard grows or shrinks with them.
+    private func applyKeyHeight(_ height: KeyHeight, animated: Bool) {
+        keyHeight = height
+        let constant = CGFloat(height.rawValue)
+        let fontSize = (17 * constant / 42).rounded()
+        for constraint in keyHeightConstraints {
+            constraint.constant = constant
+        }
+        for button in mainKeyButtons {
+            button.titleLabel?.font = .systemFont(ofSize: fontSize)
+        }
+        view.setNeedsUpdateConstraints()
+        (view as? UIInputView)?.invalidateIntrinsicContentSize()
+        let changes = { self.view.layoutIfNeeded() }
+        if animated {
+            UIView.animate(withDuration: 0.16, animations: changes)
+        } else {
+            changes()
+        }
     }
 
     private func makeButton(_ title: String, inputKey: String? = nil) -> KeyboardButton {
@@ -421,7 +530,10 @@ final class KeyboardViewController: UIInputViewController {
         button.titleLabel?.font = .systemFont(ofSize: 17)
         button.backgroundColor = UIColor.systemBackground
         button.layer.cornerRadius = 6
-        button.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        let height = button.heightAnchor.constraint(equalToConstant: 42)
+        height.isActive = true
+        keyHeightConstraints.append(height)
+        mainKeyButtons.append(button)
         button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
         return button
     }
@@ -760,6 +872,10 @@ final class KeyboardViewController: UIInputViewController {
             handleKeyVolumeKey(key)
             return
         }
+        if key.hasPrefix("__keyHeight") {
+            handleKeyHeightKey(key)
+            return
+        }
         // Q is reserved in the Hsu layout: cycle the first few homophones of
         // the character at the cursor instead of typing a Latin q.
         if key == "q", chineseMode, cycleHomophone() { return }
@@ -863,6 +979,15 @@ final class KeyboardViewController: UIInputViewController {
         // Hear the chosen level immediately; the strip stays open so the
         // neighbouring levels can be compared.
         KeyFeedback.shared.previewClick()
+    }
+
+    private func handleKeyHeightKey(_ key: String) {
+        let raw = key.dropFirst("__keyHeight".count).dropLast(2)
+        guard let value = Int(raw), let height = KeyHeight(rawValue: value) else {
+            return
+        }
+        applyKeyHeight(height, animated: true)
+        refreshKeyHeightButtons()
     }
 
     private func handleChineseKey(_ key: String) {

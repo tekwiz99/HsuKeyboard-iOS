@@ -20,37 +20,39 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
         let phrases: [Phrase]
     }
 
-    private struct Loaded: Sendable {
-        let codes: [String: [Phrase]]
-        let sortedEntries: [CodeEntry]
-    }
-
-    private var phrasesByCode: [String: [Phrase]]?
-    private var sortedEntries: [CodeEntry]?
+    /// Entries sorted by code. Keeping only this array (rather than the
+    /// decoded dictionary as well) avoids duplicating the 35k-key table in
+    /// the keyboard extension's tight memory budget.
+    private var entries: [CodeEntry]?
     private let lock = NSLock()
     private var isLoading = false
 
-    private static func loadTable() -> Loaded? {
+    private static func loadTable() -> [CodeEntry]? {
         guard let url = Bundle.module.url(forResource: "hsu-phrase-lm", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let resource = try? JSONDecoder().decode(Resource.self, from: data) else {
+              let data = try? Data(contentsOf: url) else {
             return nil
         }
         // Hint lookups only need the codes that start with the typed code.
         // Keeping one array sorted by code lets a lookup binary-search the
         // start of that range instead of scanning all 35k phrase codes on
         // every keystroke.
-        let sortedEntries = resource.codes
-            .map { CodeEntry(code: $0.key, phrases: $0.value) }
-            .sorted { $0.code < $1.code }
-        return Loaded(codes: resource.codes, sortedEntries: sortedEntries)
+        let sorted: [CodeEntry]
+        do {
+            guard let resource = try? JSONDecoder().decode(Resource.self, from: data) else {
+                return nil
+            }
+            sorted = resource.codes
+                .map { CodeEntry(code: $0.key, phrases: $0.value) }
+                .sorted { $0.code < $1.code }
+        }
+        return sorted
     }
 
     /// Synchronous fallback. Usually the table was already loaded in the
     /// background by `prepareAsync()` while the keyboard was appearing.
     func prepare() {
         lock.lock()
-        if phrasesByCode != nil || isLoading {
+        if entries != nil || isLoading {
             lock.unlock()
             return
         }
@@ -60,8 +62,7 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
         let loaded = Self.loadTable()
         lock.lock()
         if let loaded {
-            phrasesByCode = loaded.codes
-            sortedEntries = loaded.sortedEntries
+            entries = loaded
         }
         isLoading = false
         lock.unlock()
@@ -72,7 +73,7 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
     /// phrase suggestions until it finishes.
     func prepareAsync() {
         lock.lock()
-        if phrasesByCode != nil || isLoading {
+        if entries != nil || isLoading {
             lock.unlock()
             return
         }
@@ -84,24 +85,37 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
             guard let self else { return }
             self.lock.lock()
             if let loaded {
-                self.phrasesByCode = loaded.codes
-                self.sortedEntries = loaded.sortedEntries
+                self.entries = loaded
             }
             self.isLoading = false
             self.lock.unlock()
         }
     }
 
-    private func table() -> [String: [Phrase]]? {
-        lock.lock()
-        defer { lock.unlock() }
-        return phrasesByCode
-    }
-
     private func allEntries() -> [CodeEntry]? {
         lock.lock()
         defer { lock.unlock() }
-        return sortedEntries
+        return entries
+    }
+
+    private func hasEntries() -> Bool {
+        allEntries() != nil
+    }
+
+    private func entry(for code: String) -> CodeEntry? {
+        guard let entries = allEntries() else { return nil }
+        var low = 0
+        var high = entries.count
+        while low < high {
+            let middle = (low + high) / 2
+            if entries[middle].code < code {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        guard low < entries.count, entries[low].code == code else { return nil }
+        return entries[low]
     }
 
     /// Phrase codes that start with `code`, in code order. The entries are
@@ -129,10 +143,11 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
 
     func candidates(for code: String, limit: Int = 30) -> [String] {
         prepare()
-        guard let phrasesByCode = table() else { return [] }
+        guard hasEntries() else { return [] }
         var scores: [String: Int] = [:]
         for lookupCode in lookupCodes(for: code) {
-            for phrase in phrasesByCode[lookupCode] ?? [] {
+            guard let entry = entry(for: lookupCode) else { continue }
+            for phrase in entry.phrases {
                 scores[phrase.text] = max(scores[phrase.text] ?? 0, phrase.score)
             }
         }
@@ -150,7 +165,7 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
         candidates: [String]
     ) -> (candidate: String, next: String)? {
         prepare()
-        guard table() != nil, !code.isEmpty else { return nil }
+        guard hasEntries(), !code.isEmpty else { return nil }
         let candidates = candidates.filter { $0.count > 1 }
         guard !candidates.isEmpty else { return nil }
 
@@ -183,7 +198,7 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
     /// generated. For `jenjen` + `斤斤`, `jenjenjejew` yields `計較`.
     func followingTexts(for code: String, after text: String, limit: Int = 6) -> [String] {
         prepare()
-        guard table() != nil, !code.isEmpty, !text.isEmpty else { return [] }
+        guard hasEntries(), !code.isEmpty, !text.isEmpty else { return [] }
         var scores: [String: Int] = [:]
         for entry in entries(startingWith: code) {
             guard entry.code.count > code.count else { continue }

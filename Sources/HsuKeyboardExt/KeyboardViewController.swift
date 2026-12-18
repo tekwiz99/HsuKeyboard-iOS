@@ -243,8 +243,25 @@ final class KeyboardViewController: UIInputViewController {
         engine.load { [weak self] in
             guard let self else { return }
             self.refresh()
+            // Start the phrase model only after the dictionary is installed:
+            // overlapping the two large background loads pushed the keyboard
+            // extension over its memory limit and let iOS fall back to the
+            // system keyboard.
+            self.engine.prepareToneFreePhraseLanguageModel()
+            if self.toneFreeMode {
+                self.engine.prepareToneFreeAuxiliary { [weak self] in
+                    self?.refresh()
+                }
+            }
         }
-        engine.prepareToneFreePhraseLanguageModel()
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        engine.clearTransientCaches()
+        if !toneFreeMode {
+            engine.releaseToneFreeAuxiliary()
+        }
     }
 
     // MARK: - UI
@@ -910,9 +927,8 @@ final class KeyboardViewController: UIInputViewController {
             UserDefaults.standard.set(toneFreeMode, forKey: "HsuKeyboard.toneFreeMode")
             clearComposing()
             if toneFreeMode {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.engine.isLoaded else { return }
-                    self.engine.prepareToneFreePhraseLanguageModel()
+                engine.prepareToneFreeAuxiliary { [weak self] in
+                    self?.refresh()
                 }
             }
         case "__mode__":
@@ -1043,6 +1059,17 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handleToneFreeKey(_ key: String) {
+        // The 免調-only indices are built on demand the first time the mode is
+        // used. Buffer keys until they are ready, like the initial dictionary
+        // load, rather than treating the stream as invalid.
+        if !engine.isToneFreeAuxiliaryReady {
+            composing += key
+            refresh()
+            engine.prepareToneFreeAuxiliary { [weak self] in
+                self?.refresh()
+            }
+            return
+        }
         // A tone-free stream has no explicit syllable boundary. Keep extending
         // whenever the dictionary's tone-free index permits it, then ask for a
         // manual choice only when the stream can no longer continue safely.
@@ -1096,6 +1123,10 @@ final class KeyboardViewController: UIInputViewController {
         }
 
         if toneFreeMode {
+            if !engine.isToneFreeAuxiliaryReady && !composing.isEmpty {
+                refresh()
+                return
+            }
             insertTextIntoDocument(" ")
             clearComposing()
             return

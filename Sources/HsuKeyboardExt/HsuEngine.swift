@@ -1,5 +1,49 @@
 import Foundation
 
+/// Prefix lookup for "which keys can follow this code" and "is this code a
+/// valid prefix". Storing one bitmask per prefix instead of a `Set<Character>`
+/// per prefix keeps the index to a few megabytes; the keyboard extension has a
+/// strict memory limit and a large Set index was getting it killed.
+private struct PrefixMap: Sendable {
+    private var masks: [String: UInt32] = [:]
+
+    private static func bit(for character: Character) -> UInt32? {
+        if character == "_" { return 1 << 26 }
+        guard let ascii = character.asciiValue, ascii >= 97, ascii <= 122 else {
+            return nil
+        }
+        return 1 << UInt32(ascii - 97)
+    }
+
+    /// Records every proper prefix of `code` and the character that follows it.
+    mutating func insert(_ code: String) {
+        var prefix = ""
+        for character in code {
+            if !prefix.isEmpty, let bit = Self.bit(for: character) {
+                masks[prefix, default: 0] |= bit
+            }
+            prefix.append(character)
+        }
+    }
+
+    /// True when `prefix` is a proper prefix of some stored code.
+    func contains(_ prefix: String) -> Bool {
+        masks[prefix] != nil
+    }
+
+    func nextCharacters(for prefix: String) -> Set<Character> {
+        guard let mask = masks[prefix] else { return [] }
+        var result: Set<Character> = []
+        for index in 0..<26 where mask & (1 << UInt32(index)) != 0 {
+            if let scalar = UnicodeScalar(97 + index) {
+                result.insert(Character(scalar))
+            }
+        }
+        if mask & (1 << 26) != 0 { result.insert("_") }
+        return result
+    }
+}
+
 /// 許氏鍵盤 code -> candidates lookup, generated from libchewing data.
 ///
 /// The 650 KB dictionary and its derived prefix indices take several hundred
@@ -10,22 +54,23 @@ import Foundation
 final class HsuEngine: @unchecked Sendable {
     private let phraseLanguageModel = HsuPhraseLanguageModel()
     private var table: [String: [String]] = [:]
-    private var prefixes: Set<String> = []
-    private var followingCharacters: [String: Set<Character>] = [:]
+    private var prefixMap = PrefixMap()
     private var phraseEntries: [(code: String, candidates: [String])] = []
     private var phraseCandidatesByPrefix: [String: [String]] = [:]
+    /// Tone-free surface -> candidates. Built with the base table because
+    /// normal-mode hints consult it on every keystroke.
     private var toneFreeTable: [String: [String]] = [:]
-    private var toneFreePrefixes: Set<String> = []
-    private var toneFreeFollowingCharacters: [String: Set<Character>] = [:]
-    private var toneFreePhraseEntries: [(code: String, candidates: [String])] = []
-    private var toneFreeSyllableCandidates: [String: [String]] = [:]
-    private var toneFreeSyllablePrefixes: Set<String> = []
+    /// The rest of the 免調 index is only needed once 免調 is enabled, so it
+    /// is built on demand and kept out of the extension's startup footprint.
+    private var toneFreePrefixMap = PrefixMap()
     private var toneFreeSyllableSurfaceCandidates: [String: [String]] = [:]
     private var toneFreeSyllableSurfacePrefixes: Set<String> = []
     private var toneFreeCandidatesCache: [String: [String]] = [:]
     private var nextToneFreeCharactersCache: [String: Set<Character>] = [:]
     private var phraseCandidatesCache: [String: [String]] = [:]
-    private var hasBuiltToneFreeIndex = false
+    private(set) var isToneFreeAuxiliaryReady = false
+    private var isBuildingToneFreeAuxiliary = false
+    private var toneFreeAuxiliaryCallbacks: [@MainActor @Sendable () -> Void] = []
     private(set) var isLoaded = false
     private var hasStartedLoading = false
     /// Small, explicit additions for phrases that are useful on a Taiwanese
@@ -46,39 +91,40 @@ final class HsuEngine: @unchecked Sendable {
         var table: [String: [String]]
         var phraseEntries: [(code: String, candidates: [String])]
         var phraseCandidatesByPrefix: [String: [String]]
-        var followingCharacters: [String: Set<Character>]
-        var prefixes: Set<String>
-        var toneFree: ToneFreeIndex
+        var prefixMap: PrefixMap
+        var toneFreeTable: [String: [String]]
     }
 
-    /// Every structure the 免調 (tone-free) decoder needs. Built in the
-    /// background so the first 免調 keystroke never pays for it.
-    private struct ToneFreeIndex: Sendable {
-        var table: [String: [String]] = [:]
-        var prefixes: Set<String> = []
-        var followingCharacters: [String: Set<Character>] = [:]
-        var phraseEntries: [(code: String, candidates: [String])] = []
-        var syllableCandidates: [String: [String]] = [:]
-        var syllablePrefixes: Set<String> = []
-        var syllableSurfaceCandidates: [String: [String]] = [:]
-        var syllableSurfacePrefixes: Set<String> = []
+    /// Structures used only by the 免調 decoder while a tone-free code is
+    /// being typed or its candidate keys are highlighted.
+    private struct ToneFreeAuxiliary: Sendable {
+        var prefixMap: PrefixMap
+        var syllableSurfaceCandidates: [String: [String]]
+        var syllableSurfacePrefixes: Set<String>
     }
 
     /// Parses and indexes the dictionary. Runs off the main thread.
     private static func buildBaseData() -> BaseData? {
         guard let url = Bundle.module.url(forResource: "hsu-dict", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data),
-              let json = object as? [String: [String]] else {
+              let data = try? Data(contentsOf: url) else {
             return nil
+        }
+        // Keep the Foundation object in its own scope so it is released before
+        // the derived indices are built on top of the bridged Swift table.
+        let json: [String: [String]]
+        do {
+            guard let object = try? JSONSerialization.jsonObject(with: data),
+                  let bridged = object as? [String: [String]] else {
+                return nil
+            }
+            json = bridged
         }
         var base = BaseData(
             table: json,
             phraseEntries: [],
             phraseCandidatesByPrefix: [:],
-            followingCharacters: [:],
-            prefixes: [],
-            toneFree: ToneFreeIndex()
+            prefixMap: PrefixMap(),
+            toneFreeTable: [:]
         )
         base.phraseEntries = json.compactMap { code, candidates in
             guard candidates.contains(where: { $0.count > 1 }) else { return nil }
@@ -98,16 +144,9 @@ final class HsuEngine: @unchecked Sendable {
             }
         }
         for code in base.table.keys {
-            var prefix = ""
-            for character in code {
-                if !prefix.isEmpty {
-                    base.followingCharacters[prefix, default: []].insert(character)
-                }
-                prefix.append(character)
-                base.prefixes.insert(prefix)
-            }
+            base.prefixMap.insert(code)
         }
-        base.toneFree = buildToneFreeIndex(table: base.table, phraseEntries: base.phraseEntries)
+        base.toneFreeTable = buildToneFreeTable(table: base.table)
         return base
     }
 
@@ -129,9 +168,8 @@ final class HsuEngine: @unchecked Sendable {
                 self.table = base.table
                 self.phraseEntries = base.phraseEntries
                 self.phraseCandidatesByPrefix = base.phraseCandidatesByPrefix
-                self.followingCharacters = base.followingCharacters
-                self.prefixes = base.prefixes
-                self.installToneFreeIndex(base.toneFree)
+                self.prefixMap = base.prefixMap
+                self.toneFreeTable = base.toneFreeTable
             }
             // Even a failed load must stop trapping keys in `composing`.
             self.isLoaded = true
@@ -140,42 +178,57 @@ final class HsuEngine: @unchecked Sendable {
         }
     }
 
-    /// Building every no-tone collision bucket is expensive, so it happens in
-    /// the background together with the dictionary and is installed before the
-    /// keyboard accepts keys. This fallback covers a lookup that arrives
-    /// before the background install.
-    private func buildToneFreeIndexIfNeeded() {
-        guard !hasBuiltToneFreeIndex else { return }
-        installToneFreeIndex(Self.buildToneFreeIndex(table: table, phraseEntries: phraseEntries))
-    }
-
-    private func installToneFreeIndex(_ index: ToneFreeIndex) {
-        toneFreeTable = index.table
-        toneFreePrefixes = index.prefixes
-        toneFreeFollowingCharacters = index.followingCharacters
-        toneFreePhraseEntries = index.phraseEntries
-        toneFreeSyllableCandidates = index.syllableCandidates
-        toneFreeSyllablePrefixes = index.syllablePrefixes
-        toneFreeSyllableSurfaceCandidates = index.syllableSurfaceCandidates
-        toneFreeSyllableSurfacePrefixes = index.syllableSurfacePrefixes
-        hasBuiltToneFreeIndex = true
-    }
-
-    private static func buildToneFreeIndex(
-        table: [String: [String]],
-        phraseEntries: [(code: String, candidates: [String])]
-    ) -> ToneFreeIndex {
-        var index = ToneFreeIndex()
-        index.phraseEntries = phraseEntries.map { entry in
-            (toneFreeCode(entry.code), entry.candidates)
-        }.sorted {
-            $0.code.count == $1.code.count
-                ? $0.code < $1.code
-                : $0.code.count < $1.code.count
+    /// Builds the 免調-only indices off the main thread, once the base table
+    /// is available. Calling it repeatedly is safe; all callbacks run when the
+    /// build finishes.
+    @MainActor
+    func prepareToneFreeAuxiliary(onReady: @escaping @MainActor @Sendable () -> Void) {
+        if isToneFreeAuxiliaryReady {
+            onReady()
+            return
         }
+        guard isLoaded else { return }
+        toneFreeAuxiliaryCallbacks.append(onReady)
+        guard !isBuildingToneFreeAuxiliary else { return }
+        isBuildingToneFreeAuxiliary = true
+        let table = self.table
+        let toneFreeTable = self.toneFreeTable
+        Task { [weak self] in
+            let auxiliary = await Task.detached(priority: .userInitiated) {
+                HsuEngine.buildToneFreeAuxiliary(table: table, toneFreeTable: toneFreeTable)
+            }.value
+            guard let self else { return }
+            self.toneFreePrefixMap = auxiliary.prefixMap
+            self.toneFreeSyllableSurfaceCandidates = auxiliary.syllableSurfaceCandidates
+            self.toneFreeSyllableSurfacePrefixes = auxiliary.syllableSurfacePrefixes
+            self.isToneFreeAuxiliaryReady = true
+            self.isBuildingToneFreeAuxiliary = false
+            let callbacks = self.toneFreeAuxiliaryCallbacks
+            self.toneFreeAuxiliaryCallbacks.removeAll()
+            for callback in callbacks { callback() }
+        }
+    }
+
+    /// Releases memory that can be rebuilt later. Called on memory warnings
+    /// when 免調 is not active.
+    func clearTransientCaches() {
+        toneFreeCandidatesCache.removeAll(keepingCapacity: false)
+        nextToneFreeCharactersCache.removeAll(keepingCapacity: false)
+        phraseCandidatesCache.removeAll(keepingCapacity: false)
+    }
+
+    func releaseToneFreeAuxiliary() {
+        guard !isBuildingToneFreeAuxiliary, isToneFreeAuxiliaryReady else { return }
+        toneFreePrefixMap = PrefixMap()
+        toneFreeSyllableSurfaceCandidates = [:]
+        toneFreeSyllableSurfacePrefixes = []
+        nextToneFreeCharactersCache.removeAll(keepingCapacity: false)
+        isToneFreeAuxiliaryReady = false
+    }
+
+    private static func buildToneFreeTable(table: [String: [String]]) -> [String: [String]] {
+        var merged: [String: [String]] = [:]
         var candidateSets: [String: Set<String>] = [:]
-        var syllableCandidateSets: [String: Set<String>] = [:]
-        var surfaceCandidateSets: [String: Set<String>] = [:]
         var occurrences: [String: [String: Int]] = [:]
 
         // JSON dictionaries do not promise iteration order. A stable order is
@@ -183,49 +236,10 @@ final class HsuEngine: @unchecked Sendable {
         // a phone and passed to the small reranker.
         for code in table.keys.sorted() {
             let toneFree = toneFreeCode(code)
-            var toneFreePrefix = ""
-            for character in toneFree {
-                if !toneFreePrefix.isEmpty {
-                    index.followingCharacters[toneFreePrefix, default: []].insert(character)
-                }
-                toneFreePrefix.append(character)
-                index.prefixes.insert(toneFreePrefix)
-            }
-
             for candidate in table[code] ?? [] {
                 occurrences[toneFree, default: [:]][candidate, default: 0] += 1
                 if candidateSets[toneFree, default: []].insert(candidate).inserted {
-                    index.table[toneFree, default: []].append(candidate)
-                }
-            }
-
-            if isSingleSyllableCode(code) {
-                for candidate in table[code] ?? [] where candidate.count == 1 {
-                    if syllableCandidateSets[toneFree, default: []].insert(candidate).inserted {
-                        index.syllableCandidates[toneFree, default: []].append(candidate)
-                    }
-                }
-                var syllablePrefix = ""
-                for character in toneFree {
-                    syllablePrefix.append(character)
-                    index.syllablePrefixes.insert(syllablePrefix)
-                }
-
-                // A sound may arrive without its final tone, or with the
-                // familiar legacy tone still present. Both surfaces map to
-                // the same syllable candidates, which lets the decoder choose
-                // boundaries instead of guessing per key.
-                for surface in Set([toneFree, canonicalCode(code)]) {
-                    for candidate in table[code] ?? [] where candidate.count == 1 {
-                        if surfaceCandidateSets[surface, default: []].insert(candidate).inserted {
-                            index.syllableSurfaceCandidates[surface, default: []].append(candidate)
-                        }
-                    }
-                    var surfacePrefix = ""
-                    for character in surface {
-                        surfacePrefix.append(character)
-                        index.syllableSurfacePrefixes.insert(surfacePrefix)
-                    }
+                    merged[toneFree, default: []].append(candidate)
                 }
             }
         }
@@ -233,8 +247,10 @@ final class HsuEngine: @unchecked Sendable {
         // Favour a character that occurs in more than one tone bucket, while
         // keeping every one-character candidate ahead of phrases. Thus `jew`
         // keeps 較 near 教 without filling the first page with unlikely words.
-        for code in index.table.keys {
-            let original = index.table[code] ?? []
+        // Iterating a snapshot avoids copy-on-write duplicating the table
+        // while it is being mutated.
+        for code in Array(merged.keys) {
+            let original = merged[code] ?? []
             let positions = Dictionary(uniqueKeysWithValues: original.enumerated().map { ($0.element, $0.offset) })
             let codeOccurrences = occurrences[code] ?? [:]
             let sorted = original.sorted { lhs, rhs in
@@ -248,15 +264,47 @@ final class HsuEngine: @unchecked Sendable {
             }
             let characters = sorted.filter { $0.count == 1 }
             let phrases = sorted.filter { $0.count > 1 }
-            index.table[code] = characters + phrases
+            merged[code] = characters + phrases
         }
-        return index
+        return merged
     }
 
-    /// Build the optional mobile index while the keyboard is becoming visible,
-    /// rather than making the first 免調 keystroke pay the whole cost.
-    func prepareToneFreeIndex() {
-        buildToneFreeIndexIfNeeded()
+    private static func buildToneFreeAuxiliary(
+        table: [String: [String]],
+        toneFreeTable: [String: [String]]
+    ) -> ToneFreeAuxiliary {
+        var prefixMap = PrefixMap()
+        for code in toneFreeTable.keys {
+            prefixMap.insert(code)
+        }
+        var surfaceCandidateSets: [String: Set<String>] = [:]
+        var surfaceCandidates: [String: [String]] = [:]
+        var surfacePrefixes: Set<String> = []
+
+        for code in table.keys.sorted() where isSingleSyllableCode(code) {
+            let toneFree = toneFreeCode(code)
+            // A sound may arrive without its final tone, or with the
+            // familiar legacy tone still present. Both surfaces map to
+            // the same syllable candidates, which lets the decoder choose
+            // boundaries instead of guessing per key.
+            for surface in Set([toneFree, canonicalCode(code)]) {
+                for candidate in table[code] ?? [] where candidate.count == 1 {
+                    if surfaceCandidateSets[surface, default: []].insert(candidate).inserted {
+                        surfaceCandidates[surface, default: []].append(candidate)
+                    }
+                }
+                var surfacePrefix = ""
+                for character in surface {
+                    surfacePrefix.append(character)
+                    surfacePrefixes.insert(surfacePrefix)
+                }
+            }
+        }
+        return ToneFreeAuxiliary(
+            prefixMap: prefixMap,
+            syllableSurfaceCandidates: surfaceCandidates,
+            syllableSurfacePrefixes: surfacePrefixes
+        )
     }
 
     func prepareToneFreePhraseLanguageModel() {
@@ -268,18 +316,18 @@ final class HsuEngine: @unchecked Sendable {
     }
 
     func hasPrefix(for code: String) -> Bool {
-        prefixes.contains(Self.canonicalCode(code))
+        let canonical = Self.canonicalCode(code)
+        return prefixMap.contains(canonical) || table[canonical] != nil
     }
 
     func nextCharacters(for code: String) -> Set<Character> {
-        followingCharacters[Self.canonicalCode(code)] ?? []
+        prefixMap.nextCharacters(for: Self.canonicalCode(code))
     }
 
     /// Candidates for a Hsu key stream with its tone keys omitted.  The
     /// original code remains the source of truth; this is only an additional
     /// index for mobile continuous typing.
     func toneFreeCandidates(for code: String) -> [String] {
-        buildToneFreeIndexIfNeeded()
         if let cached = toneFreeCandidatesCache[code] { return cached }
         var results: [String] = []
         for surface in Self.toneFreeSurfaces(code) {
@@ -300,19 +348,20 @@ final class HsuEngine: @unchecked Sendable {
     }
 
     func hasToneFreePrefix(for code: String) -> Bool {
-        buildToneFreeIndexIfNeeded()
+        guard isToneFreeAuxiliaryReady else { return false }
         return Self.toneFreeSurfaces(code).contains { surface in
-            toneFreePrefixes.contains(surface) || canSegmentToneFreeSurfacePrefix(surface)
+            toneFreePrefixMap.contains(surface)
+                || toneFreeTable[surface] != nil
+                || canSegmentToneFreeSurfacePrefix(surface)
         }
     }
 
     func nextToneFreeCharacters(for code: String) -> Set<Character> {
-        guard !code.isEmpty else { return [] }
-        buildToneFreeIndexIfNeeded()
+        guard !code.isEmpty, isToneFreeAuxiliaryReady else { return [] }
         if let cached = nextToneFreeCharactersCache[code] { return cached }
         var next: Set<Character> = []
         for surface in Self.toneFreeSurfaces(code) {
-            next.formUnion(toneFreeFollowingCharacters[surface] ?? [])
+            next.formUnion(toneFreePrefixMap.nextCharacters(for: surface))
             for character in "abcdefghijklmnopqrstuvwxyz" where hasToneFreePrefix(for: surface + String(character)) {
                 next.insert(character)
             }
@@ -322,64 +371,6 @@ final class HsuEngine: @unchecked Sendable {
         }
         nextToneFreeCharactersCache[code] = next
         return next
-    }
-
-    func toneFreePhraseCandidates(startingWith code: String, limit: Int = 240) -> [String] {
-        buildToneFreeIndexIfNeeded()
-        var results: [String] = []
-        var seen: Set<String> = []
-        for surface in Self.toneFreeSurfaces(code) {
-            for entry in toneFreePhraseEntries where entry.code.count > surface.count && entry.code.hasPrefix(surface) {
-                for candidate in entry.candidates where candidate.count > 1 && seen.insert(candidate).inserted {
-                    results.append(candidate)
-                    if results.count == limit { return results }
-                }
-            }
-        }
-        return results
-    }
-
-    /// Builds small phrase candidates from all valid tone-free syllable
-    /// segmentations. This covers natural mobile input such as `ewli` → 要來
-    /// even when the full phrase is absent from the static dictionary.
-    func toneFreeComposedCandidates(for code: String, limit: Int = 60) -> [String] {
-        buildToneFreeIndexIfNeeded()
-        var results: [String] = []
-        var seen: Set<String> = []
-        for surface in Self.toneFreeSurfaces(code) {
-            for candidate in toneFreeComposedCandidates(forSurface: surface, limit: limit)
-                where seen.insert(candidate).inserted {
-                results.append(candidate)
-                if results.count == limit { return results }
-            }
-        }
-        return results
-    }
-
-    private func toneFreeComposedCandidates(forSurface surface: String, limit: Int) -> [String] {
-        let characters = Array(surface)
-        guard !characters.isEmpty else { return [] }
-
-        var paths = Array(repeating: [String](), count: characters.count + 1)
-        paths[0] = [""]
-        for start in characters.indices where !paths[start].isEmpty {
-            for end in (start + 1)...characters.count {
-                let syllable = String(characters[start..<end])
-                guard let choices = toneFreeSyllableSurfaceCandidates[syllable] else { continue }
-                var seen = Set(paths[end])
-                for prefix in paths[start].prefix(24) {
-                    for choice in choices.prefix(12) {
-                        let phrase = prefix + choice
-                        if seen.insert(phrase).inserted {
-                            paths[end].append(phrase)
-                            if paths[end].count == limit { break }
-                        }
-                    }
-                    if paths[end].count == limit { break }
-                }
-            }
-        }
-        return paths[characters.count]
     }
 
     /// Suggest multi-character words whose stored Hsu code begins with a

@@ -20,10 +20,20 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
         let phrases: [Phrase]
     }
 
+    private struct RecordRef: Sendable {
+        let entry: Int32
+        let phrase: Int32
+    }
+
     /// Entries sorted by code. Keeping only this array (rather than the
     /// decoded dictionary as well) avoids duplicating the 35k-key table in
     /// the keyboard extension's tight memory budget.
     private var entries: [CodeEntry]?
+    /// Every phrase, ordered by its text, so a hint lookup can binary-search
+    /// the phrases that start with a candidate instead of scanning the whole
+    /// code range for each keystroke. Two 32-bit indices per phrase keep this
+    /// to a few hundred KB.
+    private var textOrder: [RecordRef]?
     private let lock = NSLock()
     private var isLoading = false
 
@@ -48,24 +58,19 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
         return sorted
     }
 
-    /// Synchronous fallback. Usually the table was already loaded in the
-    /// background by `prepareAsync()` while the keyboard was appearing.
-    func prepare() {
-        lock.lock()
-        if entries != nil || isLoading {
-            lock.unlock()
-            return
+    private static func buildTextOrder(_ entries: [CodeEntry]) -> [RecordRef] {
+        var refs: [RecordRef] = []
+        refs.reserveCapacity(entries.reduce(0) { $0 + $1.phrases.count })
+        for (entryIndex, entry) in entries.enumerated() {
+            for phraseIndex in entry.phrases.indices {
+                refs.append(RecordRef(entry: Int32(entryIndex), phrase: Int32(phraseIndex)))
+            }
         }
-        isLoading = true
-        lock.unlock()
-
-        let loaded = Self.loadTable()
-        lock.lock()
-        if let loaded {
-            entries = loaded
+        refs.sort { lhs, rhs in
+            entries[Int(lhs.entry)].phrases[Int(lhs.phrase)].text
+                < entries[Int(rhs.entry)].phrases[Int(rhs.phrase)].text
         }
-        isLoading = false
-        lock.unlock()
+        return refs
     }
 
     /// Decode the 1.7 MB phrase table away from the main thread. The keyboard
@@ -82,10 +87,12 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let loaded = Self.loadTable()
+            let order = loaded.map(Self.buildTextOrder)
             guard let self else { return }
             self.lock.lock()
             if let loaded {
                 self.entries = loaded
+                self.textOrder = order
             }
             self.isLoading = false
             self.lock.unlock()
@@ -96,6 +103,12 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return entries
+    }
+
+    private func allTextOrder() -> [RecordRef]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return textOrder
     }
 
     private func hasEntries() -> Bool {
@@ -142,7 +155,9 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
     }
 
     func candidates(for code: String, limit: Int = 30) -> [String] {
-        prepare()
+        // Never block the keyboard on the decode: start it if needed and
+        // use whatever is ready.
+        prepareAsync()
         guard hasEntries() else { return [] }
         var scores: [String: Int] = [:]
         for lookupCode in lookupCodes(for: code) {
@@ -157,38 +172,62 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
     }
 
     /// Finds the first candidate (in the supplied order) that has a real
-    /// phrase continuation. The phrase table is scanned once per call instead
-    /// of once per candidate: hint generation used to do the latter and could
-    /// scan all 35k phrase codes for every visible candidate on every key.
+    /// phrase continuation.
+    ///
+    /// The phrases are indexed by text, so each candidate costs one binary
+    /// search plus the few phrases that share its prefix. The previous version
+    /// scanned every phrase of the typed code's range for every candidate,
+    /// which took milliseconds per keystroke for short codes and made fast
+    /// typing feel like it needed a deliberate pause.
     func firstFollowingText(
         for code: String,
         candidates: [String]
     ) -> (candidate: String, next: String)? {
-        prepare()
-        guard hasEntries(), !code.isEmpty else { return nil }
-        let candidates = candidates.filter { $0.count > 1 }
-        guard !candidates.isEmpty else { return nil }
+        // Never block the keyboard on the decode: start it if needed and
+        // use whatever is ready.
+        prepareAsync()
+        guard let entries = allEntries(), let order = allTextOrder(), !code.isEmpty else {
+            return nil
+        }
+        var ordered: [String] = []
+        var seen: Set<String> = []
+        for candidate in candidates where candidate.count > 1 && seen.insert(candidate).inserted {
+            ordered.append(candidate)
+        }
+        guard !ordered.isEmpty else { return nil }
+        let codeCount = code.count
 
-        var bestNext: [String: (next: String, score: Int)] = [:]
-        for entry in entries(startingWith: code) {
-            guard entry.code.count > code.count else { continue }
-            for phrase in entry.phrases {
-                for candidate in candidates
-                    where phrase.text.count > candidate.count
-                        && phrase.text.hasPrefix(candidate) {
-                    let next = String(phrase.text.dropFirst(candidate.count))
-                    guard !next.isEmpty else { continue }
-                    if let existing = bestNext[candidate], existing.score >= phrase.score {
-                        continue
-                    }
-                    bestNext[candidate] = (next, phrase.score)
+        func text(at index: Int) -> String {
+            let ref = order[index]
+            return entries[Int(ref.entry)].phrases[Int(ref.phrase)].text
+        }
+
+        for candidate in ordered {
+            var low = 0
+            var high = order.count
+            while low < high {
+                let middle = (low + high) / 2
+                if text(at: middle) < candidate {
+                    low = middle + 1
+                } else {
+                    high = middle
                 }
             }
-        }
-        for candidate in candidates {
-            if let hit = bestNext[candidate] {
-                return (candidate, hit.next)
+            var best: (next: String, score: Int)?
+            var index = low
+            while index < order.count {
+                let ref = order[index]
+                let phrase = entries[Int(ref.entry)].phrases[Int(ref.phrase)]
+                guard phrase.text.hasPrefix(candidate) else { break }
+                let entryCode = entries[Int(ref.entry)].code
+                if entryCode.count > codeCount, entryCode.hasPrefix(code),
+                   phrase.text.count > candidate.count,
+                   best == nil || phrase.score > best!.score {
+                    best = (String(phrase.text.dropFirst(candidate.count)), phrase.score)
+                }
+                index += 1
             }
+            if let best, !best.next.isEmpty { return (candidate, best.next) }
         }
         return nil
     }
@@ -197,7 +236,9 @@ final class HsuPhraseLanguageModel: @unchecked Sendable {
     /// Only suffixes of real dictionary phrases are returned; nothing is
     /// generated. For `jenjen` + `斤斤`, `jenjenjejew` yields `計較`.
     func followingTexts(for code: String, after text: String, limit: Int = 6) -> [String] {
-        prepare()
+        // Never block the keyboard on the decode: start it if needed and
+        // use whatever is ready.
+        prepareAsync()
         guard hasEntries(), !code.isEmpty, !text.isEmpty else { return [] }
         var scores: [String: Int] = [:]
         for entry in entries(startingWith: code) {
